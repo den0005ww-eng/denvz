@@ -1,0 +1,3033 @@
+name: Build DENVZ v13
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Accept Android licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Create project files
+        run: |
+          set -e
+          mkdir -p app app/src/main app/src/main/java/com/denvz/app app/src/main/res/drawable-nodpi app/src/main/res/mipmap-anydpi-v26 app/src/main/res/values
+          cat > settings.gradle.kts <<'DENVZ_EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "DENVZ"
+          include(":app")
+          DENVZ_EOF
+          cat > build.gradle.kts <<'DENVZ_EOF'
+          plugins {
+              id("com.android.application") version "8.5.2" apply false
+              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+          }
+          DENVZ_EOF
+          cat > gradle.properties <<'DENVZ_EOF'
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          kotlin.code.style=official
+          android.nonTransitiveRClass=true
+          android.useAndroidX=true
+          DENVZ_EOF
+          cat > app/build.gradle.kts <<'DENVZ_EOF'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+
+          android {
+              namespace = "com.denvz.app"
+              compileSdk = 34
+
+              defaultConfig {
+                  applicationId = "com.denvz.app"
+                  minSdk = 26
+                  targetSdk = 34
+                  versionCode = 1
+                  versionName = "0.1"
+              }
+
+              buildTypes {
+                  release {
+                      isMinifyEnabled = false
+                  }
+              }
+
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          }
+
+          dependencies {
+              implementation("dev.rikka.shizuku:api:13.1.5")
+              implementation("dev.rikka.shizuku:provider:13.1.5")
+          }
+          DENVZ_EOF
+          cat > app/src/main/AndroidManifest.xml <<'DENVZ_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+              <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+              <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+              <uses-permission android:name="android.permission.INTERNET" />
+
+              <!-- Нужно, чтобы Android 11+ разрешил найти и запустить Standoff 2 -->
+              <queries>
+                  <package android:name="com.axlebolt.standoff2" />
+                  <package android:name="moe.shizuku.privileged.api" />
+              </queries>
+
+              <application
+                  android:allowBackup="true"
+                  android:icon="@mipmap/ic_launcher"
+                  android:roundIcon="@mipmap/ic_launcher"
+                  android:label="DENVZ"
+                  android:theme="@android:style/Theme.Material.NoActionBar">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+
+                  <service
+                      android:name=".OverlayService"
+                      android:exported="false"
+                      android:foregroundServiceType="specialUse">
+                      <property
+                          android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                          android:value="crosshair_overlay" />
+                  </service>
+
+                  <!-- Нужен Shizuku, чтобы менять разрешение экрана (растяг) -->
+                  <provider
+                      android:name="rikka.shizuku.ShizukuProvider"
+                      android:authorities="${applicationId}.shizuku"
+                      android:multiprocess="false"
+                      android:enabled="true"
+                      android:exported="true"
+                      android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
+                  <!-- Читает название играющего трека -->
+                  <service
+                      android:name=".TrackListener"
+                      android:exported="true"
+                      android:label="DENVZ"
+                      android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+                      <intent-filter>
+                          <action android:name="android.service.notification.NotificationListenerService" />
+                      </intent-filter>
+                  </service>
+              </application>
+          </manifest>
+          DENVZ_EOF
+          cat > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml <<'DENVZ_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_launcher_background" />
+              <foreground android:drawable="@drawable/ic_launcher_foreground" />
+          </adaptive-icon>
+          DENVZ_EOF
+          cat > app/src/main/res/values/colors.xml <<'DENVZ_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_launcher_background">#000000</color>
+          </resources>
+          DENVZ_EOF
+          cat > app/src/main/java/com/denvz/app/Prefs.kt <<'DENVZ_EOF'
+          package com.denvz.app
+
+          import android.content.Context
+          import android.graphics.Color
+
+          enum class Shape { CROSS, T, DOT, HEART, SQUARE, CIRCLE }
+
+          data class CrosshairConfig(
+              var shape: Shape = Shape.CIRCLE,
+              var color: Int = Color.parseColor("#E6E6EA"),
+              var size: Int = 60,
+              var thick: Int = 2,
+              var gap: Int = 6,
+              var alpha: Int = 100,
+              var outline: Boolean = true,
+              var centerDot: Boolean = false
+          )
+
+          data class AppConfig(
+              var gear: Boolean = true,
+              var track: Boolean = true,
+              var trackSec: Int = 4,
+              var stretch: Boolean = false,
+              var ratio: Int = 2,
+              var snow: Boolean = true,
+              var snowAmount: Int = 70,
+              var snowSpeed: Int = 100,
+              var snowSize: Int = 100,
+              var hudFps: Boolean = true,
+              var hudPing: Boolean = true,
+              var hudClock: Boolean = true,
+              var hudBattery: Boolean = false,
+              var pingTarget: Int = 0,
+              var timerSec: Int = 115,
+              var warn: Boolean = true,
+              var hudColor: Int = 0,
+              var hudPos: Int = 0,
+              var theme: Int = 0
+          )
+
+          /** Цветовая тема приложения и меню поверх игры. */
+          class Theme(
+              val name: String,
+              val accent: Int,
+              val soft: Int,
+              val text: Int,
+              val stroke: Int,
+              val selected: Int,
+              val panel: Int,
+              val fg: Int
+          )
+
+          object Themes {
+              val ALL: List<Theme> = listOf(
+                  Theme(
+                      "Чёрная",
+                      Color.parseColor("#FFFFFF"), Color.parseColor("#1A1A1A"), Color.parseColor("#FFFFFF"),
+                      Color.parseColor("#FFFFFF"), Color.parseColor("#FFFFFF"),
+                      Color.argb(240, 6, 6, 6), Color.parseColor("#F2F2F2")
+                  ),
+                  Theme(
+                      "Белая",
+                      Color.parseColor("#BDBDBD"), Color.parseColor("#E0E0E4"), Color.parseColor("#111111"),
+                      Color.parseColor("#111111"), Color.parseColor("#111111"),
+                      Color.argb(245, 245, 245, 248), Color.parseColor("#111111")
+                  )
+              )
+
+              fun get(index: Int): Theme = ALL.getOrElse(index) { ALL[0] }
+          }
+
+          object Prefs {
+              val PALETTE: List<Int> = listOf(
+                  "#E6E6EA", "#B4B6BD", "#E0113F", "#E0494F", "#E5642B", "#E08A00",
+                  "#E6D23A", "#4CCF5A", "#22D3C5", "#4C9BE8", "#8B5CF6", "#E86BD0"
+              ).map { Color.parseColor(it) }
+
+              val SHAPE_NAMES: Map<Shape, String> = mapOf(
+                  Shape.CROSS to "Крест", Shape.T to "Т-образный", Shape.DOT to "Точка",
+                  Shape.HEART to "Сердечко", Shape.SQUARE to "Квадрат", Shape.CIRCLE to "Круг"
+              )
+
+              private fun sp(c: Context) = c.getSharedPreferences("denvz", Context.MODE_PRIVATE)
+
+              fun load(c: Context): CrosshairConfig {
+                  val p = sp(c)
+                  val d = CrosshairConfig()
+                  return CrosshairConfig(
+                      shape = Shape.values().getOrElse(p.getInt("shape", d.shape.ordinal)) { d.shape },
+                      color = p.getInt("color", d.color),
+                      size = p.getInt("size", d.size),
+                      thick = p.getInt("thick", d.thick),
+                      gap = p.getInt("gap", d.gap),
+                      alpha = p.getInt("alpha", d.alpha),
+                      outline = p.getBoolean("outline", d.outline),
+                      centerDot = p.getBoolean("centerDot", d.centerDot)
+                  )
+              }
+
+              fun save(c: Context, cfg: CrosshairConfig) {
+                  sp(c).edit()
+                      .putInt("shape", cfg.shape.ordinal)
+                      .putInt("color", cfg.color)
+                      .putInt("size", cfg.size)
+                      .putInt("thick", cfg.thick)
+                      .putInt("gap", cfg.gap)
+                      .putInt("alpha", cfg.alpha)
+                      .putBoolean("outline", cfg.outline)
+                      .putBoolean("centerDot", cfg.centerDot)
+                      .apply()
+              }
+
+              fun saveProfile(c: Context, slot: Int, cfg: CrosshairConfig) {
+                  val text = listOf(
+                      cfg.shape.ordinal, cfg.color, cfg.size, cfg.thick, cfg.gap, cfg.alpha,
+                      if (cfg.outline) 1 else 0, if (cfg.centerDot) 1 else 0
+                  ).joinToString(",")
+                  sp(c).edit().putString("profile" + slot, text).apply()
+              }
+
+              fun loadProfile(c: Context, slot: Int): CrosshairConfig? {
+                  val text = sp(c).getString("profile" + slot, null) ?: return null
+                  val v = text.split(",").mapNotNull { it.toIntOrNull() }
+                  if (v.size < 8) return null
+                  return CrosshairConfig(
+                      shape = Shape.values().getOrElse(v[0]) { Shape.CIRCLE },
+                      color = v[1],
+                      size = v[2],
+                      thick = v[3],
+                      gap = v[4],
+                      alpha = v[5],
+                      outline = v[6] == 1,
+                      centerDot = v[7] == 1
+                  )
+              }
+
+              fun loadApp(c: Context): AppConfig {
+                  val p = sp(c)
+                  val d = AppConfig()
+                  return AppConfig(
+                      gear = p.getBoolean("gear", d.gear),
+                      track = p.getBoolean("track", d.track),
+                      trackSec = p.getInt("trackSec", d.trackSec),
+                      stretch = p.getBoolean("stretch", d.stretch),
+                      ratio = p.getInt("ratio", d.ratio),
+                      snow = p.getBoolean("snow", d.snow),
+                      snowAmount = p.getInt("snowAmount", d.snowAmount),
+                      snowSpeed = p.getInt("snowSpeed", d.snowSpeed),
+                      snowSize = p.getInt("snowSize", d.snowSize),
+                      hudFps = p.getBoolean("hudFps", d.hudFps),
+                      hudPing = p.getBoolean("hudPing", d.hudPing),
+                      hudClock = p.getBoolean("hudClock", d.hudClock),
+                      hudBattery = p.getBoolean("hudBattery", d.hudBattery),
+                      pingTarget = p.getInt("pingTarget", d.pingTarget),
+                      timerSec = p.getInt("timerSec", d.timerSec),
+                      warn = p.getBoolean("warn", d.warn),
+                      hudColor = p.getInt("hudColor", d.hudColor),
+                      hudPos = p.getInt("hudPos", d.hudPos),
+                      theme = p.getInt("theme", d.theme)
+                  )
+              }
+
+              fun saveApp(c: Context, a: AppConfig) {
+                  sp(c).edit()
+                      .putBoolean("gear", a.gear)
+                      .putBoolean("track", a.track)
+                      .putInt("trackSec", a.trackSec)
+                      .putBoolean("stretch", a.stretch)
+                      .putInt("ratio", a.ratio)
+                      .putBoolean("snow", a.snow)
+                      .putInt("snowAmount", a.snowAmount)
+                      .putInt("snowSpeed", a.snowSpeed)
+                      .putInt("snowSize", a.snowSize)
+                      .putBoolean("hudFps", a.hudFps)
+                      .putBoolean("hudPing", a.hudPing)
+                      .putBoolean("hudClock", a.hudClock)
+                      .putBoolean("hudBattery", a.hudBattery)
+                      .putInt("pingTarget", a.pingTarget)
+                      .putInt("timerSec", a.timerSec)
+                      .putBoolean("warn", a.warn)
+                      .putInt("hudColor", a.hudColor)
+                      .putInt("hudPos", a.hudPos)
+                      .putInt("theme", a.theme)
+                      .apply()
+              }
+          }
+          DENVZ_EOF
+          cat > app/src/main/java/com/denvz/app/CrosshairView.kt <<'DENVZ_EOF'
+          package com.denvz.app
+
+          import android.content.Context
+          import android.graphics.Canvas
+          import android.graphics.Color
+          import android.graphics.Paint
+          import android.graphics.Path
+          import android.view.View
+
+          /** Рисует прицел по центру своего размера. Используется и в окне поверх игры, и в предпросмотре. */
+          class CrosshairView(context: Context, private var config: CrosshairConfig) : View(context) {
+
+              private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+              private val dp = resources.displayMetrics.density
+
+              fun update(newConfig: CrosshairConfig) {
+                  config = newConfig.copy()
+                  invalidate()
+              }
+
+              override fun onDraw(canvas: Canvas) {
+                  super.onDraw(canvas)
+                  val cx = width / 2f
+                  val cy = height / 2f
+                  if (config.outline) drawAll(canvas, cx, cy, true)
+                  drawAll(canvas, cx, cy, false)
+              }
+
+              private fun drawAll(canvas: Canvas, cx: Float, cy: Float, outline: Boolean) {
+                  val c = config
+                  val size = c.size * dp
+                  val thick = c.thick * dp
+                  val gap = c.gap * dp
+                  val pad = if (outline) dp else 0f
+                  val a = (c.alpha * 255 / 100).coerceIn(0, 255)
+
+                  paint.color = if (outline) {
+                      Color.argb((a * 0.85f).toInt(), 0, 0, 0)
+                  } else {
+                      Color.argb(a, Color.red(c.color), Color.green(c.color), Color.blue(c.color))
+                  }
+                  paint.strokeCap = Paint.Cap.BUTT
+                  paint.strokeWidth = thick + if (outline) 2f * dp else 0f
+
+                  when (c.shape) {
+                      Shape.CROSS, Shape.T -> {
+                          paint.style = Paint.Style.STROKE
+                          val arm = maxOf(size / 2f - gap, dp)
+                          canvas.drawLine(cx - gap - arm - pad, cy, cx - gap, cy, paint)
+                          canvas.drawLine(cx + gap, cy, cx + gap + arm + pad, cy, paint)
+                          if (c.shape == Shape.CROSS) {
+                              canvas.drawLine(cx, cy - gap - arm - pad, cx, cy - gap, paint)
+                          }
+                          canvas.drawLine(cx, cy + gap, cx, cy + gap + arm + pad, paint)
+                      }
+                      Shape.DOT -> {
+                          paint.style = Paint.Style.FILL
+                          canvas.drawCircle(cx, cy, maxOf(size / 2f, thick / 2f) + pad, paint)
+                      }
+                      Shape.CIRCLE -> {
+                          paint.style = Paint.Style.STROKE
+                          canvas.drawCircle(cx, cy, size / 2f, paint)
+                      }
+                      Shape.SQUARE -> {
+                          paint.style = Paint.Style.STROKE
+                          canvas.drawRect(cx - size / 2f, cy - size / 2f, cx + size / 2f, cy + size / 2f, paint)
+                      }
+                      Shape.HEART -> {
+                          val w = size / 2f
+                          val path = Path().apply {
+                              moveTo(cx, cy + w * 0.9f)
+                              cubicTo(cx - w * 1.6f, cy - w * 0.1f, cx - w * 0.9f, cy - w * 1.1f, cx, cy - w * 0.35f)
+                              cubicTo(cx + w * 0.9f, cy - w * 1.1f, cx + w * 1.6f, cy - w * 0.1f, cx, cy + w * 0.9f)
+                              close()
+                          }
+                          if (outline) {
+                              paint.style = Paint.Style.FILL_AND_STROKE
+                              paint.strokeWidth = 2f * dp
+                          } else {
+                              paint.style = Paint.Style.FILL
+                          }
+                          canvas.drawPath(path, paint)
+                      }
+                  }
+
+                  val hasCenter = c.shape == Shape.CROSS || c.shape == Shape.T ||
+                      c.shape == Shape.CIRCLE || c.shape == Shape.SQUARE
+                  if (c.centerDot && hasCenter) {
+                      paint.style = Paint.Style.FILL
+                      canvas.drawCircle(cx, cy, maxOf(thick * 0.9f, 1.5f * dp) + pad, paint)
+                  }
+              }
+          }
+          DENVZ_EOF
+          cat > app/src/main/java/com/denvz/app/SnowView.kt <<'DENVZ_EOF'
+          package com.denvz.app
+
+          import android.content.Context
+          import android.graphics.Canvas
+          import android.graphics.Color
+          import android.graphics.Paint
+          import android.os.SystemClock
+          import android.view.View
+          import kotlin.math.sin
+          import kotlin.random.Random
+
+          /** Падающий снег. Рисуется на весь экран и не мешает нажатиям. */
+          class SnowView(context: Context) : View(context) {
+
+              private class Flake(
+                  var x: Float,
+                  var y: Float,
+                  val r: Float,
+                  val speed: Float,
+                  val drift: Float,
+                  val phase: Float,
+                  val alpha: Int
+              )
+
+              private val density = resources.displayMetrics.density
+              private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+              private val flakes = ArrayList<Flake>()
+              private var last = 0L
+              private var active = false
+              private var count = 70
+              private var speedK = 1f
+              private var sizeK = 1f
+
+              /** Меняет количество (штук), скорость и размер (в процентах). */
+              fun configure(amount: Int, speedPct: Int, sizePct: Int) {
+                  val sp = speedPct / 100f
+                  val sz = sizePct / 100f
+                  if (amount == count && sp == speedK && sz == sizeK) return
+                  count = amount
+                  speedK = sp
+                  sizeK = sz
+                  rebuild()
+              }
+
+              private fun rebuild() {
+                  flakes.clear()
+                  if (width > 0 && height > 0) {
+                      repeat(count) { flakes.add(newFlake(width, height, true)) }
+                  }
+              }
+
+              private fun newFlake(w: Int, h: Int, anywhere: Boolean): Flake {
+                  val r = (1.2f + Random.nextFloat() * 2.8f) * density * sizeK
+                  val y = if (anywhere) Random.nextFloat() * h else -r * 2f - Random.nextFloat() * h * 0.2f
+                  val speed = (35f + (r / density) * 20f + Random.nextFloat() * 30f) * density * speedK
+                  val drift = (Random.nextFloat() - 0.5f) * 24f * density
+                  return Flake(
+                      Random.nextFloat() * w, y, r, speed, drift,
+                      Random.nextFloat() * 6.28f, 110 + Random.nextInt(120)
+                  )
+              }
+
+              override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+                  super.onSizeChanged(w, h, oldw, oldh)
+                  rebuild()
+              }
+
+              override fun onAttachedToWindow() {
+                  super.onAttachedToWindow()
+                  active = true
+                  last = SystemClock.uptimeMillis()
+                  postInvalidateDelayed(33)
+              }
+
+              override fun onDetachedFromWindow() {
+                  active = false
+                  super.onDetachedFromWindow()
+              }
+
+              override fun onDraw(canvas: Canvas) {
+                  val now = SystemClock.uptimeMillis()
+                  val dt = ((now - last).coerceIn(0L, 64L)) / 1000f
+                  last = now
+                  val t = now / 1000f
+                  val w = width
+                  val h = height
+                  for (f in flakes) {
+                      f.y += f.speed * dt
+                      f.x += (f.drift + sin(t * 1.2f + f.phase) * 18f * density) * dt
+                      if (f.y - f.r > h) {
+                          val n = newFlake(w, h, false)
+                          f.y = n.y
+                          f.x = n.x
+                      }
+                      if (f.x < -f.r) f.x = w + f.r
+                      if (f.x > w + f.r) f.x = -f.r
+                      paint.alpha = f.alpha
+                      canvas.drawCircle(f.x, f.y, f.r, paint)
+                  }
+                  // Около 30 кадров в секунду, чтобы не нагружать игру
+                  if (active) postInvalidateDelayed(33)
+              }
+          }
+          DENVZ_EOF
+          cat > app/src/main/java/com/denvz/app/Metrics.kt <<'DENVZ_EOF'
+          package com.denvz.app
+
+          import java.net.InetSocketAddress
+          import java.net.Socket
+          import java.util.concurrent.atomic.AtomicBoolean
+
+          /** FPS игры (через Shizuku) и пинг до интернета. Значение -1 значит «нет данных». */
+          object Metrics {
+              /** Куда меряем пинг: название и адрес (порт 443). */
+              val PING_TARGETS: List<Pair<String, String>> = listOf(
+                  "Google" to "8.8.8.8",
+                  "Cloudflare" to "1.1.1.1",
+                  "Яндекс" to "77.88.8.8"
+              )
+
+              const val FPS_OK = 0
+              const val FPS_NO_SHIZUKU = 1
+              const val FPS_NO_GAME = 2
+
+              @Volatile
+              var fps: Int = -1
+
+              @Volatile
+              var fpsState: Int = FPS_NO_SHIZUKU
+
+              @Volatile
+              var ping: Int = -1
+
+              @Volatile
+              var pingTarget: Int = 0
+
+              private val fpsBusy = AtomicBoolean(false)
+              private val pingBusy = AtomicBoolean(false)
+              private var layers: List<String> = emptyList()
+              private var layerAt = 0L
+
+              const val GAME = "com.axlebolt.standoff2"
+
+              /** Запускает замеры в фоне, чтобы не тормозить экран. */
+              fun refreshAsync(wantFps: Boolean, wantPing: Boolean) {
+                  if (wantFps && fpsBusy.compareAndSet(false, true)) {
+                      Thread {
+                          try {
+                              measureFps()
+                          } finally {
+                              fpsBusy.set(false)
+                          }
+                      }.start()
+                  }
+                  if (wantPing && pingBusy.compareAndSet(false, true)) {
+                      Thread {
+                          try {
+                              measurePing()
+                          } finally {
+                              pingBusy.set(false)
+                          }
+                      }.start()
+                  }
+              }
+
+              private fun measurePing() {
+                  try {
+                      val host = PING_TARGETS.getOrElse(pingTarget) { PING_TARGETS[0] }.second
+                      var best = Int.MAX_VALUE
+                      // Три быстрых замера, берём лучший: так цифра стабильнее.
+                      for (i in 0 until 3) {
+                          val s = Socket()
+                          try {
+                              val t0 = System.nanoTime()
+                              s.connect(InetSocketAddress(host, 443), 1500)
+                              val ms = ((System.nanoTime() - t0) / 1_000_000L).toInt()
+                              if (ms < best) best = ms
+                          } finally {
+                              try {
+                                  s.close()
+                              } catch (_: Throwable) {
+                              }
+                          }
+                      }
+                      ping = if (best == Int.MAX_VALUE) -1 else best
+                  } catch (_: Throwable) {
+                      ping = -1
+                  }
+              }
+
+              /** Все слои игры. Сначала самые вероятные (поверхность с картинкой). */
+              private fun findLayers(): List<String> {
+                  val out = Stretch.shell(arrayOf("dumpsys", "SurfaceFlinger", "--list"))
+                  val lines = out.lines().map { it.trim() }.filter { it.contains(GAME) }
+                  return lines.sortedBy {
+                      when {
+                          it.startsWith("SurfaceView") -> 0
+                          it.contains("Background") -> 3
+                          it.contains("Bounds") -> 3
+                          else -> 1
+                      }
+                  }
+              }
+
+              /** Возвращает fps слоя или -1, если свежих кадров нет. */
+              private fun fpsOfLayer(name: String): Int {
+                  val out = Stretch.shell(arrayOf("dumpsys", "SurfaceFlinger", "--latency", name))
+                  val rows = out.lines().drop(1)
+                  val pending = Long.MAX_VALUE / 2
+                  // Колонки: желаемое время, время показа, время готовности. Пробуем показ, потом готовность.
+                  for (col in intArrayOf(1, 2, 0)) {
+                      val times = ArrayList<Long>()
+                      for (line in rows) {
+                          val parts = line.trim().split(Regex("\\s+"))
+                          if (parts.size > col) {
+                              val t = parts[col].toLongOrNull() ?: continue
+                              if (t > 0L && t < pending) times.add(t)
+                          }
+                      }
+                      val last = times.maxOrNull() ?: continue
+                      if (times.size < 2) continue
+                      // Если последний кадр старше 2 секунд, слой мёртвый.
+                      if (System.nanoTime() - last > 2_000_000_000L) continue
+                      val n = times.count { it > last - 1_000_000_000L }
+                      if (n > 0) return n
+                  }
+                  return -1
+              }
+
+
+              private var tsEnabled = false
+              private var tsAt = 0L
+              private val tsPrev = HashMap<String, Long>()
+
+              /** Запасной способ: считаем, сколько кадров игра отдала с прошлого замера. */
+              private fun fpsFromTimeStats(): Int {
+                  if (!tsEnabled) {
+                      Stretch.shell(arrayOf("dumpsys", "SurfaceFlinger", "--timestats", "-enable"))
+                      tsEnabled = true
+                      tsAt = 0L
+                      return -1
+                  }
+                  val out = Stretch.shell(arrayOf("dumpsys", "SurfaceFlinger", "--timestats", "-dump", "-maxlayers", "100"))
+                  val now = System.currentTimeMillis()
+                  val cur = HashMap<String, Long>()
+                  var name = ""
+                  var inGame = false
+                  for (line in out.lines()) {
+                      val t = line.trim()
+                      if (t.startsWith("layerName")) {
+                          name = t
+                          inGame = t.contains(GAME)
+                      } else if (t.startsWith("packageName")) {
+                          if (t.contains(GAME)) inGame = true
+                      } else if (t.startsWith("totalFrames") && inGame) {
+                          val n = t.substringAfter("=").trim().toLongOrNull()
+                          if (n != null) cur[name] = n
+                      }
+                  }
+                  var result = -1
+                  if (tsAt > 0L && now - tsAt >= 700L) {
+                      var bestDelta = -1L
+                      for ((k, v) in cur) {
+                          val before = tsPrev[k] ?: continue
+                          val d = v - before
+                          if (d > bestDelta) bestDelta = d
+                      }
+                      if (bestDelta >= 0L) result = (bestDelta * 1000L / (now - tsAt)).toInt()
+                  }
+                  if (tsAt == 0L || now - tsAt >= 700L) {
+                      tsPrev.clear()
+                      tsPrev.putAll(cur)
+                      tsAt = now
+                  }
+                  return result
+              }
+
+              /** Текст для проверки: что отвечает система. Зовите не из главного потока. */
+              fun diagnose(): String {
+                  val sb = StringBuilder()
+                  sb.append("Shizuku запущен: ").append(Stretch.running()).append('\n')
+                  sb.append("Доступ выдан: ").append(Stretch.granted()).append('\n')
+                  if (!Stretch.granted()) return sb.toString()
+                  try {
+                      sb.append("Игра запущена: ").append(Stretch.gameRunning()).append('\n')
+                      val list = Stretch.shell(arrayOf("dumpsys", "SurfaceFlinger", "--list"))
+                      val game = list.lines().map { it.trim() }.filter { it.contains(GAME) }
+                      sb.append("Слоёв игры: ").append(game.size).append('\n')
+                      for (l in game.take(6)) sb.append("  ").append(l.take(90)).append('\n')
+                      if (game.isEmpty()) {
+                          sb.append("Все слои (первые 8):\n")
+                          for (l in list.lines().take(8)) sb.append("  ").append(l.take(90)).append('\n')
+                      }
+                      val first = game.firstOrNull()
+                      if (first != null) {
+                          val lat = Stretch.shell(arrayOf("dumpsys", "SurfaceFlinger", "--latency", first))
+                          sb.append("latency (первые строки):\n")
+                          for (l in lat.lines().take(5)) sb.append("  ").append(l.take(80)).append('\n')
+                      }
+                      Stretch.shell(arrayOf("dumpsys", "SurfaceFlinger", "--timestats", "-enable"))
+                      val ts = Stretch.shell(arrayOf("dumpsys", "SurfaceFlinger", "--timestats", "-dump", "-maxlayers", "100"))
+                      val tl = ts.lines().map { it.trim() }.filter { it.startsWith("layerName") || it.startsWith("totalFrames") }
+                      sb.append("timestats строк: ").append(tl.size).append('\n')
+                      for (l in tl.filter { it.contains(GAME) }.take(4)) sb.append("  ").append(l.take(90)).append('\n')
+                      sb.append("Итог FPS сейчас: ").append(fps).append('\n')
+                  } catch (e: Throwable) {
+                      sb.append("Ошибка: ").append(e.message).append('\n')
+                  }
+                  return sb.toString()
+              }
+
+              private fun measureFps() {
+                  try {
+                      if (!Stretch.granted()) {
+                          fps = -1
+                          fpsState = FPS_NO_SHIZUKU
+                          return
+                      }
+                      val now = System.currentTimeMillis()
+                      if (layers.isEmpty() || now - layerAt > 10000L) {
+                          layers = findLayers()
+                          layerAt = now
+                      }
+                      var best = -1
+                      if (layers.isEmpty()) {
+                          best = fpsFromTimeStats()
+                          fps = best
+                          fpsState = if (best >= 0) FPS_OK else FPS_NO_GAME
+                          return
+                      }
+                      for (l in layers.take(4)) {
+                          val v = fpsOfLayer(l)
+                          if (v > best) best = v
+                      }
+                      if (best < 0) best = fpsFromTimeStats()
+                      if (best < 0) {
+                          layers = emptyList()
+                          fps = -1
+                          fpsState = FPS_NO_GAME
+                      } else {
+                          fps = best
+                          fpsState = FPS_OK
+                      }
+                  } catch (_: Throwable) {
+                      fps = -1
+                      fpsState = FPS_NO_GAME
+                  }
+              }
+          }
+          DENVZ_EOF
+          cat > app/src/main/java/com/denvz/app/OverlayService.kt <<'DENVZ_EOF'
+          package com.denvz.app
+
+          import android.app.Notification
+          import android.app.NotificationChannel
+          import android.app.NotificationManager
+          import android.app.PendingIntent
+          import android.app.Service
+          import android.content.Context
+          import android.content.Intent
+          import android.content.pm.ServiceInfo
+          import android.graphics.Color
+          import android.graphics.PixelFormat
+          import android.graphics.Typeface
+          import android.graphics.drawable.GradientDrawable
+          import android.graphics.drawable.Icon
+          import android.media.session.PlaybackState
+          import android.os.Build
+          import android.os.Handler
+          import android.os.IBinder
+          import android.os.Looper
+          import android.os.SystemClock
+          import android.provider.Settings
+          import android.text.SpannableStringBuilder
+          import android.text.Spanned
+          import android.text.TextUtils
+          import android.text.style.ForegroundColorSpan
+          import android.view.Gravity
+          import android.view.MotionEvent
+          import android.view.View
+          import android.view.WindowManager
+          import android.view.animation.OvershootInterpolator
+          import android.widget.ImageView
+          import android.widget.LinearLayout
+          import android.widget.FrameLayout
+          import android.widget.ScrollView
+          import android.widget.TextView
+          import kotlin.math.abs
+
+          /** Держит прицел, шестерёнку с меню и название трека в окнах поверх других приложений. */
+          class OverlayService : Service() {
+
+              private lateinit var wm: WindowManager
+              private val handler = Handler(Looper.getMainLooper())
+
+              private var cfg = CrosshairConfig()
+              private var app = AppConfig()
+              private var crossOn = true
+
+              private var cross: CrosshairView? = null
+              private var crossLp: WindowManager.LayoutParams? = null
+              private var gear: TextView? = null
+              private var gearLp: WindowManager.LayoutParams? = null
+              private var menu: LinearLayout? = null
+              private var menuLp: WindowManager.LayoutParams? = null
+              private var plate: TextView? = null
+              private var splash: LinearLayout? = null
+              private var snow: SnowView? = null
+              private var hud: TextView? = null
+              private var hudTicks = 0
+              private var hudPosShown = 0
+              private var diagText: String? = null
+              private var menuPage = 0
+              private var kills = 0
+              private var timerEnd = 0L
+              private var smokeEnd = 0L
+              private var bombEnd = 0L
+              private val hudPalette = listOf("Белый" to "#F2F2F2", "Жёлтый" to "#FFE066", "Голубой" to "#7FD8FF", "Зелёный" to "#7CFC9A")
+              private val hudTick = object : Runnable {
+                  override fun run() {
+                      updateHud()
+                      if (hud != null) handler.postDelayed(this, 1000L)
+                  }
+              }
+
+              private val stretchBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+              private var stretchHandled = false
+              private var stretchSeen = false
+              private val stretchTick = object : Runnable {
+                  override fun run() {
+                      autoStretch()
+                      handler.postDelayed(this, 2500L)
+                  }
+              }
+
+              private val hidePlate = Runnable { removePlate() }
+
+              private var violet = Color.parseColor("#7C5AD6")
+              private var violetText = Color.parseColor("#A78BFA")
+              private var panel = Color.argb(240, 6, 6, 6)
+              private var chipBg = Color.parseColor("#1A1A1A")
+              private var white = Color.parseColor("#F2F2F2")
+              private val muted = Color.parseColor("#9A9AA8")
+
+              private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+              override fun onBind(intent: Intent?): IBinder? = null
+
+              override fun onCreate() {
+                  super.onCreate()
+                  wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+              }
+
+              override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+                  if (intent?.action == ACTION_STOP) {
+                      shutdown()
+                      return START_NOT_STICKY
+                  }
+                  startAsForeground()
+                  if (!Settings.canDrawOverlays(this)) {
+                      shutdown()
+                      return START_NOT_STICKY
+                  }
+                  val first = !running
+                  instance = this
+                  cfg = Prefs.load(this)
+                  app = Prefs.loadApp(this)
+                  val theme = Themes.get(app.theme)
+                  violet = theme.stroke
+                  violetText = theme.text
+                  panel = theme.panel
+                  chipBg = theme.soft
+                  white = theme.fg
+                  syncSnow()
+                  syncHud()
+                  syncStretchWatch()
+                  syncCross()
+                  syncGear()
+                  running = true
+                  if (first) playSplash(false, null)
+                  return START_STICKY
+              }
+
+              override fun onDestroy() {
+                  removeAll()
+                  running = false
+                  instance = null
+                  super.onDestroy()
+              }
+
+              // ---------- окна ----------
+
+              private fun params(w: Int, h: Int, touchable: Boolean): WindowManager.LayoutParams {
+                  var flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                      WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                      WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                  if (!touchable) flags = flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                  return WindowManager.LayoutParams(
+                      w, h, WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, flags, PixelFormat.TRANSLUCENT
+                  )
+              }
+
+              private fun safeUpdate(v: View, p: WindowManager.LayoutParams) {
+                  try {
+                      wm.updateViewLayout(v, p)
+                  } catch (_: Exception) {
+                  }
+              }
+
+              private fun safeRemove(v: View?) {
+                  if (v == null) return
+                  try {
+                      wm.removeView(v)
+                  } catch (_: Exception) {
+                  }
+              }
+
+              private fun removeAll() {
+                  handler.removeCallbacks(hidePlate)
+                  removePlate()
+                  removeMenu()
+                  safeRemove(splash); splash = null
+                  safeRemove(gear); gear = null
+                  safeRemove(cross); cross = null
+                  safeRemove(snow); snow = null
+                  handler.removeCallbacks(hudTick)
+                  handler.removeCallbacks(stretchTick)
+                  safeRemove(hud); hud = null
+              }
+
+              // ---------- растяг сам: включается при запуске игры, выключается при выходе ----------
+
+              private fun syncStretchWatch() {
+                  handler.removeCallbacks(stretchTick)
+                  if (app.stretch) handler.postDelayed(stretchTick, 1500L)
+              }
+
+              private fun autoStretch() {
+                  if (!app.stretch || !Stretch.granted()) return
+                  if (!stretchBusy.compareAndSet(false, true)) return
+                  Thread {
+                      try {
+                          val game = Stretch.gameRunning()
+                          if (game) {
+                              stretchSeen = true
+                              if (!Stretch.applied && !stretchHandled) {
+                                  stretchHandled = true
+                                  Stretch.apply(app.ratio) { _, _ -> }
+                              }
+                          } else {
+                              stretchHandled = false
+                              if (stretchSeen && Stretch.applied) Stretch.reset()
+                              stretchSeen = false
+                          }
+                      } finally {
+                          stretchBusy.set(false)
+                      }
+                  }.start()
+              }
+
+              // ---------- рамка: FPS, пинг, часы, батарея ----------
+
+              private fun syncHud() {
+                  val any = app.hudFps || app.hudPing || app.hudClock || app.hudBattery || kills > 0 || timerEnd > 0L || smokeEnd > 0L || bombEnd > 0L
+                  if (!any || !Settings.canDrawOverlays(this)) {
+                      handler.removeCallbacks(hudTick)
+                      safeRemove(hud)
+                      hud = null
+                      return
+                  }
+                  if (hud != null && hudPosShown != app.hudPos) {
+                      safeRemove(hud)
+                      hud = null
+                  }
+                  if (hud == null) {
+                      val t = TextView(this).apply {
+                          textSize = 12f
+                          setTextColor(white)
+                          typeface = Typeface.MONOSPACE
+                          setPadding(dp(10), dp(4), dp(10), dp(4))
+                          background = GradientDrawable().apply {
+                              setColor(Color.argb(190, 8, 8, 14))
+                              cornerRadius = dp(10).toFloat()
+                              setStroke(dp(1), violet)
+                          }
+                      }
+                      val p = params(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, false)
+                      val side = when (app.hudPos) {
+                          1 -> Gravity.START
+                          2 -> Gravity.END
+                          else -> Gravity.CENTER_HORIZONTAL
+                      }
+                      p.gravity = Gravity.TOP or side
+                      p.x = if (app.hudPos == 0) 0 else dp(8)
+                      p.y = dp(6)
+                      try {
+                          wm.addView(t, p)
+                          hud = t
+                          hudPosShown = app.hudPos
+                      } catch (_: Exception) {
+                          return
+                      }
+                  }
+                  handler.removeCallbacks(hudTick)
+                  handler.post(hudTick)
+              }
+
+              private fun batteryPercent(): Int {
+                  val i = registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED)) ?: return -1
+                  val level = i.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1)
+                  val scale = i.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, -1)
+                  return if (level >= 0 && scale > 0) level * 100 / scale else -1
+              }
+
+              private fun updateHud() {
+                  val t = hud ?: return
+                  val hudText = Color.parseColor(hudPalette[app.hudColor % hudPalette.size].second)
+                  hudTicks++
+                  Metrics.pingTarget = app.pingTarget
+                  Metrics.refreshAsync(app.hudFps, app.hudPing && hudTicks % 2 == 0)
+                  val good = Color.parseColor("#4CCF5A")
+                  val mid = Color.parseColor("#E6D23A")
+                  val bad = Color.parseColor("#E0494F")
+                  val sb = SpannableStringBuilder()
+                  fun add(text: String, color: Int) {
+                      if (sb.isNotEmpty()) sb.append("  ")
+                      val start = sb.length
+                      sb.append(text)
+                      sb.setSpan(ForegroundColorSpan(color), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                  }
+                  if (app.hudFps) {
+                      val f = Metrics.fps
+                      when {
+                          f >= 0 -> add("FPS $f", if (f >= 55) good else if (f >= 30) mid else bad)
+                          Metrics.fpsState == Metrics.FPS_NO_SHIZUKU -> add("Shizuku выключен", mid)
+                          else -> add("FPS --", muted)
+                      }
+                  }
+                  if (app.hudPing) {
+                      val p = Metrics.ping
+                      if (p >= 0) add("Пинг $p", if (p <= 60) good else if (p <= 120) mid else bad) else add("Пинг --", muted)
+                  }
+                  if (app.hudClock) {
+                      add(java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date()), hudText)
+                  }
+                  val b = batteryPercent()
+                  if (app.hudBattery) {
+                      if (b >= 0) add("$b%", if (b >= 40) hudText else if (b >= 20) mid else bad)
+                  }
+                  if (kills > 0) add("Уб $kills", hudText)
+                  if (timerEnd > 0L) {
+                      val left = ((timerEnd - SystemClock.elapsedRealtime() + 999L) / 1000L).toInt()
+                      if (left > 0) {
+                          add("Таймер " + fmtTime(left), if (left <= 10) bad else hudText)
+                      } else {
+                          add("Таймер 0:00", bad)
+                          timerEnd = 0L
+                      }
+                  }
+                  if (smokeEnd > 0L) {
+                      val left = ((smokeEnd - SystemClock.elapsedRealtime() + 999L) / 1000L).toInt()
+                      if (left > 0) {
+                          add("Смок " + left, if (left <= 1) bad else hudText)
+                      } else {
+                          smokeEnd = 0L
+                      }
+                  }
+                  if (bombEnd > 0L) {
+                      val left = ((bombEnd - SystemClock.elapsedRealtime() + 999L) / 1000L).toInt()
+                      if (left > 0) {
+                          add("Бомба " + left, if (left <= 5) bad else hudText)
+                      } else {
+                          bombEnd = 0L
+                      }
+                  }
+                  val alert = app.warn && ((app.hudPing && Metrics.ping >= 150) || (b in 0..15))
+                  (t.background as? GradientDrawable)?.setColor(
+                      if (alert) Color.argb(225, 120, 12, 26) else Color.argb(190, 8, 8, 14)
+                  )
+                  if (sb.isEmpty()) {
+                      safeRemove(hud)
+                      hud = null
+                      return
+                  }
+                  t.text = sb
+              }
+
+              // ---------- снег ----------
+
+              private fun syncSnow() {
+                  if (!app.snow || !Settings.canDrawOverlays(this)) {
+                      safeRemove(snow)
+                      snow = null
+                      return
+                  }
+                  snow?.configure(app.snowAmount, app.snowSpeed, app.snowSize)
+                  if (snow != null) return
+                  val v = SnowView(this)
+                  v.configure(app.snowAmount, app.snowSpeed, app.snowSize)
+                  val p = params(
+                      WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT, false
+                  )
+                  p.gravity = Gravity.TOP or Gravity.START
+                  try {
+                      wm.addView(v, p)
+                      snow = v
+                  } catch (_: Exception) {
+                  }
+              }
+
+              private fun shutdown() {
+                  if (Stretch.applied) Stretch.reset()
+                  val wasRunning = running
+                  removeAll()
+                  running = false
+                  instance = null
+                  stopForeground(STOP_FOREGROUND_REMOVE)
+                  if (wasRunning && Settings.canDrawOverlays(this)) {
+                      playSplash(true) { if (!running) stopSelf() }
+                  } else {
+                      stopSelf()
+                  }
+              }
+
+              // ---------- заставка: аватарка VZ и название DENVZ ----------
+
+              private fun playSplash(outro: Boolean, done: (() -> Unit)?) {
+                  if (!Settings.canDrawOverlays(this)) {
+                      done?.invoke()
+                      return
+                  }
+                  safeRemove(splash)
+                  splash = null
+
+                  val box = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      gravity = Gravity.CENTER
+                      alpha = 0f
+                  }
+                  val img = ImageView(this).apply {
+                      setImageResource(R.drawable.ic_launcher_foreground)
+                  }
+                  box.addView(img, LinearLayout.LayoutParams(dp(150), dp(150)))
+                  val name = TextView(this).apply {
+                      text = "DENVZ"
+                      textSize = 32f
+                      gravity = Gravity.CENTER
+                      letterSpacing = 0.25f
+                      setTypeface(typeface, Typeface.BOLD)
+                      setTextColor(violetText)
+                      setShadowLayer(dp(12).toFloat(), 0f, 0f, violet)
+                  }
+                  box.addView(name, LinearLayout.LayoutParams(
+                      LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                  ))
+
+                  val p = params(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, false)
+                  p.gravity = Gravity.CENTER
+                  try {
+                      wm.addView(box, p)
+                  } catch (_: Exception) {
+                      done?.invoke()
+                      return
+                  }
+                  splash = box
+
+                  val finish = Runnable {
+                      safeRemove(box)
+                      if (splash === box) splash = null
+                      done?.invoke()
+                  }
+
+                  if (!outro) {
+                      box.scaleX = 0.6f
+                      box.scaleY = 0.6f
+                      box.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                          .setDuration(450)
+                          .setInterpolator(OvershootInterpolator())
+                          .withEndAction {
+                              box.animate().alpha(0f).scaleX(1.15f).scaleY(1.15f)
+                                  .setStartDelay(1100)
+                                  .setDuration(450)
+                                  .withEndAction(finish)
+                                  .start()
+                          }
+                          .start()
+                  } else {
+                      box.scaleX = 1.1f
+                      box.scaleY = 1.1f
+                      box.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                          .setDuration(250)
+                          .withEndAction {
+                              box.animate().alpha(0f).scaleX(0.6f).scaleY(0.6f)
+                                  .setStartDelay(250)
+                                  .setDuration(350)
+                                  .withEndAction(finish)
+                                  .start()
+                          }
+                          .start()
+                  }
+              }
+
+              // ---------- прицел ----------
+
+              private fun syncCross() {
+                  val ext = (maxOf(cfg.size + 24, 48) * resources.displayMetrics.density).toInt()
+                  val current = cross
+                  if (current == null) {
+                      val v = CrosshairView(this, cfg)
+                      val p = params(ext, ext, false)
+                      p.gravity = Gravity.CENTER
+                      wm.addView(v, p)
+                      cross = v
+                      crossLp = p
+                  } else {
+                      current.update(cfg)
+                      val p = crossLp ?: return
+                      p.width = ext
+                      p.height = ext
+                      safeUpdate(current, p)
+                  }
+                  cross?.visibility = if (crossOn) View.VISIBLE else View.INVISIBLE
+              }
+
+              // ---------- шестерёнка ----------
+
+              private fun syncGear() {
+                  if (!app.gear) {
+                      removeMenu()
+                      safeRemove(gear)
+                      gear = null
+                      return
+                  }
+                  if (gear != null) return
+
+                  val g = TextView(this).apply {
+                      text = "⚙"
+                      textSize = 22f
+                      gravity = Gravity.CENTER
+                      setTextColor(Color.parseColor("#D9D9E2"))
+                      background = GradientDrawable().apply {
+                          shape = GradientDrawable.OVAL
+                          setColor(Color.argb(220, 8, 8, 14))
+                          setStroke(dp(1), violet)
+                      }
+                  }
+                  val p = params(dp(44), dp(44), true)
+                  p.gravity = Gravity.TOP or Gravity.START
+                  p.x = dp(6)
+                  p.y = resources.displayMetrics.heightPixels / 3
+
+                  var downX = 0f
+                  var downY = 0f
+                  var startX = 0
+                  var startY = 0
+                  var moved = false
+                  g.setOnTouchListener { v, e ->
+                      when (e.action) {
+                          MotionEvent.ACTION_DOWN -> {
+                              downX = e.rawX; downY = e.rawY
+                              startX = p.x; startY = p.y
+                              moved = false
+                              true
+                          }
+                          MotionEvent.ACTION_MOVE -> {
+                              val dx = e.rawX - downX
+                              val dy = e.rawY - downY
+                              if (abs(dx) > dp(6) || abs(dy) > dp(6)) moved = true
+                              if (moved) {
+                                  p.x = startX + dx.toInt()
+                                  p.y = startY + dy.toInt()
+                                  safeUpdate(v, p)
+                                  positionMenu()
+                              }
+                              true
+                          }
+                          MotionEvent.ACTION_UP -> {
+                              if (!moved) toggleMenu()
+                              true
+                          }
+                          else -> false
+                      }
+                  }
+                  wm.addView(g, p)
+                  gear = g
+                  gearLp = p
+              }
+
+              // ---------- меню ----------
+
+              private fun toggleMenu() {
+                  if (menu == null) openMenu() else removeMenu()
+              }
+
+              private fun openMenu() {
+                  val m = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(dp(12), dp(10), dp(12), dp(10))
+                      background = GradientDrawable().apply {
+                          setColor(panel)
+                          cornerRadius = dp(16).toFloat()
+                          setStroke(dp(1), violet)
+                      }
+                  }
+                  val dmX = resources.displayMetrics
+                  val mw = minOf(dp(580), dmX.widthPixels - dp(24))
+                  val mh = minOf(dp(360), dmX.heightPixels - dp(24))
+                  val p = params(mw, mh, true)
+                  p.gravity = Gravity.TOP or Gravity.START
+                  menu = m
+                  menuLp = p
+                  positionMenu()
+                  fillMenu()
+                  wm.addView(m, p)
+              }
+
+              private fun removeMenu() {
+                  safeRemove(menu)
+                  menu = null
+                  menuLp = null
+              }
+
+              private fun positionMenu() {
+                  val p = menuLp ?: return
+                  val g = gearLp ?: return
+                  val dm = resources.displayMetrics
+                  p.x = maxOf(0, minOf(g.x + dp(50), dm.widthPixels - p.width))
+                  p.y = maxOf(0, minOf(g.y, dm.heightPixels - p.height))
+                  menu?.let { safeUpdate(it, p) }
+              }
+
+              private fun label(text: String, sp: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
+                  this.text = text
+                  textSize = sp
+                  setTextColor(color)
+                  if (bold) setTypeface(typeface, Typeface.BOLD)
+              }
+
+              private fun chip(text: String, onClick: () -> Unit) = TextView(this).apply {
+                  this.text = text
+                  textSize = 15f
+                  setTextColor(white)
+                  gravity = Gravity.CENTER
+                  minWidth = dp(40)
+                  minHeight = dp(36)
+                  setPadding(dp(8), dp(4), dp(8), dp(4))
+                  background = GradientDrawable().apply {
+                      setColor(chipBg)
+                      cornerRadius = dp(10).toFloat()
+                  }
+                  setOnClickListener { onClick() }
+              }
+
+              private fun row(title: String, vararg views: View): LinearLayout {
+                  val r = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      gravity = Gravity.CENTER_VERTICAL
+                      setPadding(0, dp(3), 0, dp(3))
+                  }
+                  val t = label(title, 14f, muted)
+                  r.addView(t, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                  for (v in views) {
+                      val lp = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                      lp.leftMargin = dp(6)
+                      r.addView(v, lp)
+                  }
+                  return r
+              }
+
+              private fun changed() {
+                  Prefs.save(this, cfg)
+                  syncCross()
+                  fillMenu()
+              }
+
+              private val sections = listOf("Главная", "Прицел", "Рамка", "Игра", "Снег", "Треки", "Растяг", "Диагностика", "Настройки")
+
+              private fun onOff(on: Boolean): String = if (on) "Вкл" else "Выкл"
+
+              private fun saveAll() {
+                  Prefs.saveApp(this, app)
+                  syncSnow()
+                  syncHud()
+                  fillMenu()
+              }
+
+              private fun fillMenu() {
+                  val m = menu ?: return
+                  m.removeAllViews()
+
+                  val head = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      gravity = Gravity.CENTER_VERTICAL
+                  }
+                  head.addView(label("DENVZ", 16f, violetText, true), LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                  head.addView(chip("×") { removeMenu() })
+                  m.addView(head)
+
+                  val left = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                  for (i in sections.indices) {
+                      val on = i == menuPage
+                      val item = TextView(this).apply {
+                          text = (i + 1).toString().padStart(2, '0') + "  " + sections[i]
+                          textSize = 14f
+                          setTextColor(if (on) violetText else white)
+                          setTypeface(typeface, if (on) Typeface.BOLD else Typeface.NORMAL)
+                          setPadding(dp(10), dp(10), dp(8), dp(10))
+                          background = GradientDrawable().apply {
+                              setColor(if (on) chipBg else Color.TRANSPARENT)
+                              cornerRadius = dp(10).toFloat()
+                              if (on) setStroke(dp(1), violet)
+                          }
+                          setOnClickListener {
+                              menuPage = i
+                              fillMenu()
+                          }
+                      }
+                      left.addView(item, LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                      ).apply { topMargin = dp(3) })
+                  }
+
+                  val right = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(dp(8), 0, 0, 0)
+                  }
+                  right.addView(label(sections[menuPage], 18f, white, true), LinearLayout.LayoutParams(
+                      LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                  ).apply { bottomMargin = dp(6) })
+                  when (menuPage) {
+                      0 -> pageHome(right)
+                      1 -> pageCross(right)
+                      2 -> pageHud(right)
+                      3 -> pageGame(right)
+                      4 -> pageSnow(right)
+                      5 -> pageTracks(right)
+                      6 -> pageStretch(right)
+                      7 -> pageDiag(right)
+                      else -> pageSettings(right)
+                  }
+
+                  val body = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                  body.addView(left, LinearLayout.LayoutParams(dp(150), LinearLayout.LayoutParams.WRAP_CONTENT))
+                  body.addView(right, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                  val scroll = ScrollView(this).apply { addView(body) }
+                  m.addView(scroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+
+                  menuLp?.let { p -> safeUpdate(m, p) }
+              }
+
+              private fun pageHome(c: LinearLayout) {
+                  val rat = Stretch.RATIOS.getOrElse(app.ratio) { Stretch.RATIOS[2] }.first
+                  c.addView(label("Статус", 15f, white, true))
+                  c.addView(label("Прицел: " + onOff(crossOn), 13f, muted))
+                  c.addView(label("Растяг: " + (if (Stretch.applied) "включён, $rat" else "выключен"), 13f, muted))
+                  c.addView(label("FPS: " + (if (Metrics.fps >= 0) Metrics.fps.toString() else "--"), 13f, muted))
+                  c.addView(label("Пинг: " + (if (Metrics.ping >= 0) Metrics.ping.toString() else "--"), 13f, muted))
+                  c.addView(label("Убийств: $kills", 13f, muted))
+                  c.addView(label("Таймер: " + (if (timerEnd > 0L) "идёт" else "выключен"), 13f, muted))
+              }
+
+              private fun pageCross(c: LinearLayout) {
+                  c.addView(row("Прицел", chip(onOff(crossOn)) {
+                      crossOn = !crossOn
+                      syncCross()
+                      fillMenu()
+                  }))
+                  val shapes = Shape.values()
+                  c.addView(row(
+                      "Форма",
+                      chip("<") { cfg.shape = shapes[(cfg.shape.ordinal + shapes.size - 1) % shapes.size]; changed() },
+                      label(Prefs.SHAPE_NAMES[cfg.shape] ?: "", 13f, white).apply {
+                          gravity = Gravity.CENTER
+                          minWidth = dp(64)
+                      },
+                      chip(">") { cfg.shape = shapes[(cfg.shape.ordinal + 1) % shapes.size]; changed() }
+                  ))
+                  c.addView(row(
+                      "Размер",
+                      chip("-") { cfg.size = maxOf(8, cfg.size - 4); changed() },
+                      label(cfg.size.toString(), 13f, white).apply { gravity = Gravity.CENTER; minWidth = dp(30) },
+                      chip("+") { cfg.size = minOf(120, cfg.size + 4); changed() }
+                  ))
+                  c.addView(row(
+                      "Толщина",
+                      chip("-") { cfg.thick = maxOf(1, cfg.thick - 1); changed() },
+                      label(cfg.thick.toString(), 13f, white).apply { gravity = Gravity.CENTER; minWidth = dp(30) },
+                      chip("+") { cfg.thick = minOf(10, cfg.thick + 1); changed() }
+                  ))
+                  val swatch = View(this).apply {
+                      background = GradientDrawable().apply {
+                          shape = GradientDrawable.OVAL
+                          setColor(cfg.color)
+                          setStroke(dp(2), white)
+                      }
+                      setOnClickListener {
+                          val idx = Prefs.PALETTE.indexOf(cfg.color)
+                          cfg.color = Prefs.PALETTE[(idx + 1) % Prefs.PALETTE.size]
+                          changed()
+                      }
+                  }
+                  val colorRow = row("Цвет (нажмите)")
+                  colorRow.addView(swatch, LinearLayout.LayoutParams(dp(30), dp(30)))
+                  c.addView(colorRow)
+                  c.addView(row(
+                      "Пресет",
+                      chip("Мини") { cfg.size = 8; cfg.thick = 2; changed() },
+                      chip("Средний") { cfg.size = 24; cfg.thick = 2; changed() },
+                      chip("Большой") { cfg.size = 40; cfg.thick = 3; changed() }
+                  ))
+                  c.addView(row("Загрузить", chip("1") { loadProfile(0) }, chip("2") { loadProfile(1) }, chip("3") { loadProfile(2) }))
+                  c.addView(row("Сохранить", chip("1") { saveProfile(0) }, chip("2") { saveProfile(1) }, chip("3") { saveProfile(2) }))
+              }
+
+              private fun pageHud(c: LinearLayout) {
+                  c.addView(row("FPS (нужен Shizuku)", chip(onOff(app.hudFps)) { app.hudFps = !app.hudFps; saveAll() }))
+                  c.addView(row("Пинг", chip(onOff(app.hudPing)) { app.hudPing = !app.hudPing; saveAll() }))
+                  c.addView(row("Часы", chip(onOff(app.hudClock)) { app.hudClock = !app.hudClock; saveAll() }))
+                  c.addView(row("Заряд", chip(onOff(app.hudBattery)) { app.hudBattery = !app.hudBattery; saveAll() }))
+                  c.addView(row("Предупреждения", chip(onOff(app.warn)) { app.warn = !app.warn; saveAll() }))
+                  val posNames = listOf("Центр", "Слева", "Справа")
+                  c.addView(row("Место", chip(posNames.getOrElse(app.hudPos) { posNames[0] }) {
+                      app.hudPos = (app.hudPos + 1) % posNames.size
+                      saveAll()
+                  }))
+                  c.addView(row("Цвет цифр", chip(hudPalette[app.hudColor % hudPalette.size].first) {
+                      app.hudColor = (app.hudColor + 1) % hudPalette.size
+                      saveAll()
+                  }))
+                  val targets = Metrics.PING_TARGETS
+                  c.addView(row("Пинг до", chip(targets.getOrElse(app.pingTarget) { targets[0] }.first) {
+                      app.pingTarget = (app.pingTarget + 1) % targets.size
+                      saveAll()
+                  }))
+              }
+
+              private fun pageGame(c: LinearLayout) {
+                  c.addView(row(
+                      "Убийства",
+                      chip("-") { kills = maxOf(0, kills - 1); killsChanged() },
+                      label(kills.toString(), 13f, white).apply { gravity = Gravity.CENTER; minWidth = dp(28) },
+                      chip("+") { kills += 1; killsChanged() }
+                  ))
+                  c.addView(row("Обнулить счёт", chip("0") { kills = 0; killsChanged() }))
+                  c.addView(row("Таймер", chip(if (timerEnd > 0L) "Стоп" else "Старт") {
+                      timerEnd = if (timerEnd > 0L) 0L else SystemClock.elapsedRealtime() + app.timerSec * 1000L
+                      syncHud()
+                      fillMenu()
+                  }))
+                  c.addView(row("Смок (3 с)", chip(if (smokeEnd > 0L) "Стоп" else "Старт") {
+                      smokeEnd = if (smokeEnd > 0L) 0L else SystemClock.elapsedRealtime() + 3000L
+                      syncHud()
+                      fillMenu()
+                  }))
+                  c.addView(row("Бомба (40 с)", chip(if (bombEnd > 0L) "Стоп" else "Старт") {
+                      bombEnd = if (bombEnd > 0L) 0L else SystemClock.elapsedRealtime() + 40000L
+                      syncHud()
+                      fillMenu()
+                  }))
+                  c.addView(row(
+                      "Длина",
+                      chip("-") { app.timerSec = maxOf(10, app.timerSec - 5); saveAll() },
+                      label(fmtTime(app.timerSec), 13f, white).apply { gravity = Gravity.CENTER; minWidth = dp(44) },
+                      chip("+") { app.timerSec = minOf(300, app.timerSec + 5); saveAll() }
+                  ))
+              }
+
+              private fun pageSnow(c: LinearLayout) {
+                  c.addView(row("Снег", chip(onOff(app.snow)) { app.snow = !app.snow; saveAll() }))
+                  c.addView(row(
+                      "Количество",
+                      chip("-") { app.snowAmount = maxOf(10, app.snowAmount - 10); saveAll() },
+                      label(app.snowAmount.toString(), 13f, white).apply { gravity = Gravity.CENTER; minWidth = dp(34) },
+                      chip("+") { app.snowAmount = minOf(200, app.snowAmount + 10); saveAll() }
+                  ))
+              }
+
+              private fun pageTracks(c: LinearLayout) {
+                  c.addView(row("Название трека", chip(onOff(app.track)) { app.track = !app.track; saveAll() }))
+                  c.addView(row(
+                      "Секунд на экране",
+                      chip("-") { app.trackSec = maxOf(2, app.trackSec - 1); saveAll() },
+                      label(app.trackSec.toString(), 13f, white).apply { gravity = Gravity.CENTER; minWidth = dp(30) },
+                      chip("+") { app.trackSec = minOf(15, app.trackSec + 1); saveAll() }
+                  ))
+                  val ctl = TrackListener.controller
+                  if (ctl != null) {
+                      val playing = ctl.playbackState?.state == PlaybackState.STATE_PLAYING
+                      c.addView(row(
+                          "Музыка",
+                          chip("⏮") { ctl.transportControls.skipToPrevious() },
+                          chip(if (playing) "⏸" else "▶") {
+                              if (playing) ctl.transportControls.pause() else ctl.transportControls.play()
+                              handler.postDelayed({ fillMenu() }, 300)
+                          },
+                          chip("⏭") { ctl.transportControls.skipToNext() }
+                      ))
+                  } else {
+                      c.addView(label("Музыка не найдена. Включите доступ к уведомлениям в DENVZ.", 12f, muted))
+                  }
+              }
+
+              private fun ratioPreview(c: LinearLayout) {
+                  val dm = resources.displayMetrics
+                  val sw = maxOf(dm.widthPixels, dm.heightPixels).toDouble()
+                  val sh = minOf(dm.widthPixels, dm.heightPixels).toDouble()
+                  val screenRatio = sw / sh
+                  val boxW = dp(180)
+                  val boxH = (boxW / screenRatio).toInt()
+                  val ratio = Stretch.RATIOS.getOrElse(app.ratio) { Stretch.RATIOS[2] }.second
+                  val gameW = minOf(boxW, (boxH * ratio).toInt())
+
+                  val frame = FrameLayout(this).apply {
+                      background = GradientDrawable().apply {
+                          setColor(Color.parseColor("#0A0A0A"))
+                          cornerRadius = dp(8).toFloat()
+                          setStroke(dp(1), Color.parseColor("#33FFFFFF"))
+                      }
+                  }
+                  val game = View(this).apply {
+                      background = GradientDrawable().apply {
+                          setColor(Color.parseColor("#1E1E1E"))
+                          setStroke(dp(2), violet)
+                          cornerRadius = dp(4).toFloat()
+                      }
+                  }
+                  frame.addView(game, FrameLayout.LayoutParams(gameW, boxH - dp(8), Gravity.CENTER))
+                  c.addView(frame, LinearLayout.LayoutParams(boxW, boxH).apply { topMargin = dp(6) })
+                  c.addView(label("Экран: " + dm.widthPixels + " × " + dm.heightPixels, 11f, muted))
+                  val rName = Stretch.RATIOS.getOrElse(app.ratio) { Stretch.RATIOS[2] }.first
+                  c.addView(label("Игровая область: " + rName + (if (Stretch.applied) " (включено)" else " (выключено)"), 11f, muted))
+              }
+
+              private fun pageStretch(c: LinearLayout) {
+                  ratioPreview(c)
+                  if (!Stretch.granted()) {
+                      c.addView(label("Растяг работает через Shizuku. Откройте DENVZ, карточка «Shizuku», и дайте доступ.", 12f, muted))
+                      return
+                  }
+                  c.addView(row("Растяг", chip(if (Stretch.applied) "Выключить" else "Включить") {
+                      if (Stretch.applied) {
+                          Stretch.reset { _, _ -> fillMenu() }
+                      } else {
+                          Stretch.apply(app.ratio) { _, _ -> fillMenu() }
+                      }
+                  }))
+                  val n = Stretch.RATIOS.size
+                  c.addView(row(
+                      "Формат",
+                      chip("<") { stepRatio(n - 1) },
+                      label(Stretch.RATIOS.getOrElse(app.ratio) { Stretch.RATIOS[2] }.first, 13f, white).apply {
+                          gravity = Gravity.CENTER
+                          minWidth = dp(56)
+                      },
+                      chip(">") { stepRatio(1) }
+                  ))
+              }
+
+              private fun pageDiag(c: LinearLayout) {
+                  c.addView(row("Проверка FPS", chip("Проверить") {
+                      diagText = "Проверяю... подождите 5 секунд"
+                      fillMenu()
+                      Thread {
+                          val t = Metrics.diagnose()
+                          handler.post {
+                              diagText = t
+                              fillMenu()
+                          }
+                      }.start()
+                  }))
+                  val shown = diagText
+                  if (shown != null) {
+                      c.addView(label(shown, 10f, white))
+                      c.addView(chip("Очистить") {
+                          diagText = null
+                          fillMenu()
+                      }, LinearLayout.LayoutParams(
+                          LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
+                      ).apply { topMargin = dp(6) })
+                  }
+              }
+
+              private fun pageSettings(c: LinearLayout) {
+                  c.addView(label("DENVZ, версия v10", 13f, muted))
+                  c.addView(row("Закрыть меню", chip("Закрыть") { removeMenu() }))
+                  c.addView(row("Выключить прицел", chip("Выключить") { shutdown() }))
+                  c.addView(row("Сбросить таймеры", chip("Сброс") {
+                      kills = 0
+                      timerEnd = 0L
+                      smokeEnd = 0L
+                      bombEnd = 0L
+                      if (Stretch.applied) {
+                          Stretch.reset { _, _ -> }
+                      }
+                      killsChanged()
+                      toast("Таймеры и счёт сброшены")
+                  }))
+              }
+
+              private fun fmtTime(sec: Int): String = (sec / 60).toString() + ":" + (sec % 60).toString().padStart(2, '0')
+
+              private fun killsChanged() {
+                  syncHud()
+                  updateHud()
+                  fillMenu()
+              }
+
+              private fun toast(text: String) {
+                  android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_SHORT).show()
+              }
+
+              private fun loadProfile(slot: Int) {
+                  val p = Prefs.loadProfile(this, slot)
+                  if (p == null) {
+                      toast("Профиль " + (slot + 1) + " пуст")
+                      return
+                  }
+                  cfg = p
+                  changed()
+              }
+
+              private fun saveProfile(slot: Int) {
+                  Prefs.saveProfile(this, slot, cfg)
+                  toast("Прицел сохранён в профиль " + (slot + 1))
+              }
+
+              private fun stepRatio(delta: Int) {
+                  val n = Stretch.RATIOS.size
+                  app.ratio = (app.ratio + delta) % n
+                  Prefs.saveApp(this, app)
+                  if (Stretch.applied) {
+                      Stretch.apply(app.ratio) { _, _ -> fillMenu() }
+                  } else {
+                      fillMenu()
+                  }
+              }
+
+              // ---------- название трека ----------
+
+              fun showTrack(text: String) {
+                  handler.post {
+                      if (!app.track || !Settings.canDrawOverlays(this)) return@post
+                      val shown = "♪  $text"
+                      val existing = plate
+                      if (existing != null) {
+                          existing.text = shown
+                      } else {
+                          val t = TextView(this).apply {
+                              this.text = shown
+                              textSize = 14f
+                              setTextColor(white)
+                              maxLines = 1
+                              ellipsize = TextUtils.TruncateAt.END
+                              maxWidth = dp(260)
+                              setPadding(dp(14), dp(8), dp(14), dp(8))
+                              background = GradientDrawable().apply {
+                                  setColor(panel)
+                                  cornerRadii = floatArrayOf(
+                                      dp(14).toFloat(), dp(14).toFloat(), 0f, 0f, 0f, 0f, dp(14).toFloat(), dp(14).toFloat()
+                                  )
+                                  setStroke(dp(1), violet)
+                              }
+                          }
+                          val p = params(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, false)
+                          p.gravity = Gravity.TOP or Gravity.END
+                          p.y = resources.displayMetrics.heightPixels / 4
+                          wm.addView(t, p)
+                          plate = t
+                      }
+                      handler.removeCallbacks(hidePlate)
+                      handler.postDelayed(hidePlate, app.trackSec * 1000L)
+                  }
+              }
+
+              private fun removePlate() {
+                  safeRemove(plate)
+                  plate = null
+              }
+
+              // ---------- уведомление ----------
+
+              private fun startAsForeground() {
+                  val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+                  nm.createNotificationChannel(
+                      NotificationChannel(CHANNEL, "Прицел", NotificationManager.IMPORTANCE_LOW)
+                  )
+                  val open = PendingIntent.getActivity(
+                      this, 0, Intent(this, MainActivity::class.java),
+                      PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                  )
+                  val stop = PendingIntent.getService(
+                      this, 1, Intent(this, OverlayService::class.java).setAction(ACTION_STOP),
+                      PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                  )
+                  val stopAction = Notification.Action.Builder(
+                      Icon.createWithResource(this, android.R.drawable.ic_menu_close_clear_cancel),
+                      "Выключить",
+                      stop
+                  ).build()
+                  val notification = Notification.Builder(this, CHANNEL)
+                      .setSmallIcon(android.R.drawable.ic_dialog_info)
+                      .setContentTitle("DENVZ")
+                      .setContentText("Прицел и меню включены")
+                      .setContentIntent(open)
+                      .addAction(stopAction)
+                      .setOngoing(true)
+                      .build()
+                  if (Build.VERSION.SDK_INT >= 34) {
+                      startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+                  } else {
+                      startForeground(NOTIF_ID, notification)
+                  }
+              }
+
+              companion object {
+                  const val ACTION_START = "com.denvz.app.START"
+                  const val ACTION_STOP = "com.denvz.app.STOP"
+                  private const val CHANNEL = "overlay"
+                  private const val NOTIF_ID = 1
+
+                  @Volatile
+                  var running = false
+
+                  @Volatile
+                  var instance: OverlayService? = null
+
+                  /** Сообщает работающему сервису, что настройки изменились. */
+                  fun refresh(context: Context) {
+                      context.startService(
+                          Intent(context, OverlayService::class.java).setAction(ACTION_START)
+                      )
+                  }
+              }
+          }
+          DENVZ_EOF
+          cat > app/src/main/java/com/denvz/app/TrackListener.kt <<'DENVZ_EOF'
+          package com.denvz.app
+
+          import android.content.ComponentName
+          import android.media.MediaMetadata
+          import android.media.session.MediaController
+          import android.media.session.MediaSessionManager
+          import android.media.session.PlaybackState
+          import android.service.notification.NotificationListenerService
+
+          /**
+           * Следит за играющей музыкой (Spotify, YouTube Music и т.д.) и сообщает название трека.
+           * Для работы нужен доступ к уведомлениям: он включается в настройках Android.
+           */
+          class TrackListener : NotificationListenerService() {
+
+              private var manager: MediaSessionManager? = null
+              private val attached = ArrayList<Pair<MediaController, MediaController.Callback>>()
+              private var lastTitle: String? = null
+
+              private val sessionsListener =
+                  MediaSessionManager.OnActiveSessionsChangedListener { list -> attach(list ?: emptyList()) }
+
+              override fun onListenerConnected() {
+                  super.onListenerConnected()
+                  val m = getSystemService(MediaSessionManager::class.java) ?: return
+                  manager = m
+                  val me = ComponentName(this, TrackListener::class.java)
+                  try {
+                      m.addOnActiveSessionsChangedListener(sessionsListener, me)
+                      attach(m.getActiveSessions(me))
+                      connected = true
+                  } catch (_: SecurityException) {
+                      connected = false
+                  }
+              }
+
+              override fun onListenerDisconnected() {
+                  try {
+                      manager?.removeOnActiveSessionsChangedListener(sessionsListener)
+                  } catch (_: Exception) {
+                  }
+                  detachAll()
+                  connected = false
+                  controller = null
+                  super.onListenerDisconnected()
+              }
+
+              private fun detachAll() {
+                  for ((c, cb) in attached) {
+                      try {
+                          c.unregisterCallback(cb)
+                      } catch (_: Exception) {
+                      }
+                  }
+                  attached.clear()
+              }
+
+              private fun attach(list: List<MediaController>) {
+                  detachAll()
+                  for (c in list) {
+                      val cb = object : MediaController.Callback() {
+                          override fun onMetadataChanged(metadata: MediaMetadata?) {
+                              report(metadata)
+                          }
+
+                          override fun onPlaybackStateChanged(state: PlaybackState?) {
+                              pick()
+                          }
+                      }
+                      c.registerCallback(cb)
+                      attached.add(c to cb)
+                  }
+                  pick()
+              }
+
+              /** Основным считаем тот плеер, который сейчас играет, иначе первый. */
+              private fun pick() {
+                  val playing = attached.firstOrNull { it.first.playbackState?.state == PlaybackState.STATE_PLAYING }
+                  controller = (playing ?: attached.firstOrNull())?.first
+              }
+
+              private fun report(metadata: MediaMetadata?) {
+                  val title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: return
+                  val artist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST)
+                  val text = if (artist.isNullOrBlank()) title else "$artist - $title"
+                  if (text == lastTitle) return
+                  lastTitle = text
+                  OverlayService.instance?.showTrack(text)
+              }
+
+              companion object {
+                  @Volatile
+                  var controller: MediaController? = null
+
+                  @Volatile
+                  var connected = false
+              }
+          }
+          DENVZ_EOF
+          cat > app/src/main/java/com/denvz/app/Stretch.kt <<'DENVZ_EOF'
+          package com.denvz.app
+
+          import android.content.pm.PackageManager
+          import android.os.Handler
+          import android.os.Looper
+          import rikka.shizuku.Shizuku
+
+          /**
+           * Растяг: временно меняет разрешение экрана командой wm size.
+           * Команду выполняет Shizuku, потому что обычному приложению это запрещено.
+           */
+          object Stretch {
+              /** Название профиля и во сколько раз длинная сторона больше короткой. */
+              val RATIOS: List<Pair<String, Double>> = listOf(
+                  "1:1" to 1.0,
+                  "5:4" to 5.0 / 4.0,
+                  "4:3" to 4.0 / 3.0,
+                  "3:2" to 3.0 / 2.0,
+                  "16:10" to 16.0 / 10.0
+              )
+
+              @Volatile
+              var applied = false
+
+              private val main = Handler(Looper.getMainLooper())
+
+              fun running(): Boolean = try {
+                  Shizuku.pingBinder()
+              } catch (_: Throwable) {
+                  false
+              }
+
+              fun granted(): Boolean = try {
+                  running() && !Shizuku.isPreV11() &&
+                      Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
+              } catch (_: Throwable) {
+                  false
+              }
+
+              fun request() {
+                  try {
+                      Shizuku.requestPermission(100)
+                  } catch (_: Throwable) {
+                  }
+              }
+
+              // В новых версиях Shizuku метод newProcess закрыт, поэтому зовём его через рефлексию.
+              private fun exec(cmd: Array<String>): String {
+                  val method = Shizuku::class.java.getDeclaredMethod(
+                      "newProcess",
+                      Array<String>::class.java,
+                      Array<String>::class.java,
+                      String::class.java
+                  )
+                  method.isAccessible = true
+                  val proc = method.invoke(null, cmd, null, null) as Process
+                  val text = proc.inputStream.bufferedReader().readText()
+                  proc.waitFor()
+                  return text
+              }
+
+              /** Запущена ли игра (по номеру процесса). Зовите не из главного потока. */
+              fun gameRunning(): Boolean = try {
+                  exec(arrayOf("pidof", Metrics.GAME)).trim().isNotEmpty()
+              } catch (_: Throwable) {
+                  false
+              }
+
+              /** Выполняет команду через Shizuku и возвращает вывод. Зовите только не из главного потока. */
+              fun shell(cmd: Array<String>): String = exec(cmd)
+
+              /** Ставит разрешение выбранного профиля. Короткая сторона экрана остаётся прежней. */
+              fun apply(ratioIndex: Int, done: (Boolean, String) -> Unit) {
+                  Thread {
+                      try {
+                          val phys = exec(arrayOf("wm", "size"))
+                          val m = Regex("Physical size: (\\d+)x(\\d+)").find(phys)
+                              ?: throw IllegalStateException("не удалось узнать размер экрана")
+                          val a = m.groupValues[1].toInt()
+                          val b = m.groupValues[2].toInt()
+                          val short = minOf(a, b)
+                          val long = (short * RATIOS.getOrElse(ratioIndex) { RATIOS[2] }.second).toInt()
+                          exec(arrayOf("wm", "size", "${short}x${long}"))
+                          val check = exec(arrayOf("wm", "size"))
+                          if (!check.contains("Override size: ${short}x${long}")) {
+                              throw IllegalStateException("система не приняла размер")
+                          }
+                          applied = true
+                          main.post { done(true, "${short}x${long}") }
+                      } catch (e: Throwable) {
+                          main.post { done(false, e.message ?: "ошибка") }
+                      }
+                  }.start()
+              }
+
+              /** Возвращает обычное разрешение. */
+              fun reset(done: (Boolean, String) -> Unit = { _, _ -> }) {
+                  Thread {
+                      try {
+                          exec(arrayOf("wm", "size", "reset"))
+                          applied = false
+                          main.post { done(true, "разрешение возвращено") }
+                      } catch (e: Throwable) {
+                          main.post { done(false, e.message ?: "ошибка") }
+                      }
+                  }.start()
+              }
+          }
+          DENVZ_EOF
+          cat > app/src/main/java/com/denvz/app/MainActivity.kt <<'DENVZ_EOF'
+          package com.denvz.app
+
+          import android.Manifest
+          import android.app.Activity
+          import android.content.ActivityNotFoundException
+          import android.content.Intent
+          import android.content.pm.PackageManager
+          import android.graphics.Color
+          import android.graphics.drawable.GradientDrawable
+          import android.net.Uri
+          import android.os.Build
+          import android.os.Bundle
+          import android.provider.Settings
+          import android.view.Gravity
+          import android.view.View
+          import android.view.ViewGroup
+          import android.widget.Button
+          import android.widget.FrameLayout
+          import android.widget.LinearLayout
+          import android.widget.ScrollView
+          import android.widget.SeekBar
+          import android.widget.Switch
+          import android.widget.TextView
+          import android.widget.Toast
+
+          class MainActivity : Activity() {
+
+              private val bg = Color.parseColor("#08080C")
+              private val card = Color.parseColor("#15151B")
+              private val line = Color.parseColor("#262631")
+              private val fg = Color.parseColor("#EDEDF2")
+              private val muted = Color.parseColor("#8B8B9A")
+              private var accent = Color.parseColor("#4C7BD9")
+              private var accentSoft = Color.parseColor("#1B2A4D")
+              private var violet = Color.parseColor("#A78BFA")
+              private var selText = Color.parseColor("#8FB0F5")
+
+              private val gamePackage = "com.axlebolt.standoff2"
+
+              private val palette = listOf(
+                  "#E6E6EA", "#B4B6BD", "#E0113F", "#E0494F", "#E5642B", "#E08A00",
+                  "#E6D23A", "#4CCF5A", "#22D3C5", "#4C9BE8", "#8B5CF6", "#E86BD0"
+              ).map { Color.parseColor(it) }
+
+              private val shapeNames = mapOf(
+                  Shape.CROSS to "Крест", Shape.T to "Т-образный", Shape.DOT to "Точка",
+                  Shape.HEART to "Сердечко", Shape.SQUARE to "Квадрат", Shape.CIRCLE to "Круг"
+              )
+
+              private lateinit var cfg: CrosshairConfig
+              private lateinit var preview: CrosshairView
+              private lateinit var toggleBtn: Button
+              private lateinit var notifStatus: TextView
+              private lateinit var stretchStatus: TextView
+              private lateinit var stretchPreviewBox: FrameLayout
+              private lateinit var stretchInfo: TextView
+              private val ratioButtons = mutableListOf<Button>()
+              private val shapeButtons = mutableMapOf<Shape, Button>()
+              private val swatches = mutableListOf<Pair<Int, View>>()
+
+              private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+              private fun rounded(fill: Int, radiusDp: Int, strokeColor: Int? = null, strokeDp: Int = 1) =
+                  GradientDrawable().apply {
+                      setColor(fill)
+                      cornerRadius = dp(radiusDp).toFloat()
+                      if (strokeColor != null) setStroke(dp(strokeDp), strokeColor)
+                  }
+
+              private fun lp(topDp: Int = 0, bottomDp: Int = 12) =
+                  LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                      .apply { setMargins(0, dp(topDp), 0, dp(bottomDp)) }
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  cfg = Prefs.load(this)
+                  val theme = Themes.get(Prefs.loadApp(this).theme)
+                  accent = theme.accent
+                  accentSoft = theme.soft
+                  violet = theme.text
+                  selText = theme.selected
+
+                  val scroll = ScrollView(this).apply { setBackgroundColor(bg) }
+                  val root = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(dp(20), dp(40), dp(20), dp(32))
+                  }
+                  scroll.addView(root)
+
+                  val header = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      gravity = Gravity.CENTER_VERTICAL
+                  }
+                  val avatar = android.widget.ImageView(this).apply {
+                      setImageResource(R.drawable.ic_launcher_foreground)
+                  }
+                  header.addView(avatar, LinearLayout.LayoutParams(dp(76), dp(76)))
+                  val titles = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                  titles.addView(TextView(this).apply {
+                      text = "DENVZ"
+                      textSize = 30f
+                      setTextColor(violet)
+                      setTypeface(typeface, android.graphics.Typeface.BOLD)
+                  })
+                  titles.addView(TextView(this).apply {
+                      text = "Прицел для Standoff 2"
+                      textSize = 14f
+                      setTextColor(muted)
+                  })
+                  header.addView(titles, LinearLayout.LayoutParams(
+                      ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT
+                  ).apply { leftMargin = dp(6) })
+                  root.addView(header, lp(0, 16))
+
+                  // Анимация появления названия и аватарки
+                  titles.alpha = 0f
+                  titles.translationX = dp(24).toFloat()
+                  titles.animate().alpha(1f).translationX(0f).setStartDelay(250).setDuration(600).start()
+                  avatar.alpha = 0f
+                  avatar.scaleX = 0.5f
+                  avatar.scaleY = 0.5f
+                  avatar.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(700)
+                      .setInterpolator(android.view.animation.OvershootInterpolator()).start()
+
+                  // Предпросмотр
+                  val previewBox = FrameLayout(this).apply { background = rounded(card, 24, line) }
+                  preview = CrosshairView(this, cfg)
+                  previewBox.addView(preview, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(200)))
+                  root.addView(previewBox, lp())
+
+                  // Запуск
+                  toggleBtn = actionButton("Включить прицел", true) { toggleOverlay() }
+                  root.addView(toggleBtn, lp(0, 8))
+                  root.addView(actionButton("Запустить Standoff 2", false) { launchGame() }, lp(0, 16))
+
+                  // Форма
+                  val shapeCard = makeCard()
+                  shapeCard.addView(sectionTitle("Форма"))
+                  val shapes = Shape.values().toList()
+                  for (rowShapes in shapes.chunked(3)) {
+                      val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                      for (s in rowShapes) {
+                          val b = Button(this).apply {
+                              text = shapeNames[s]
+                              isAllCaps = false
+                              textSize = 13f
+                              setOnClickListener { cfg.shape = s; changed() }
+                          }
+                          shapeButtons[s] = b
+                          row.addView(b, LinearLayout.LayoutParams(0, dp(52), 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
+                      }
+                      shapeCard.addView(row)
+                  }
+                  root.addView(shapeCard, lp())
+
+                  // Цвет
+                  val colorCard = makeCard()
+                  colorCard.addView(sectionTitle("Цвет"))
+                  for (rowColors in palette.chunked(6)) {
+                      val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                      for (col in rowColors) {
+                          val v = View(this).apply { setOnClickListener { cfg.color = col; changed() } }
+                          swatches.add(col to v)
+                          row.addView(v, LinearLayout.LayoutParams(0, dp(44), 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
+                      }
+                      colorCard.addView(row)
+                  }
+                  root.addView(colorCard, lp())
+
+                  // Размер и линии
+                  val sizeCard = makeCard()
+                  sizeCard.addView(sectionTitle("Размер и линии"))
+                  addSeek(sizeCard, "Размер", 8, 120, cfg.size, " dp") { cfg.size = it; changed() }
+                  addSeek(sizeCard, "Толщина", 1, 10, cfg.thick, " dp") { cfg.thick = it; changed() }
+                  addSeek(sizeCard, "Зазор в центре", 0, 40, cfg.gap, " dp") { cfg.gap = it; changed() }
+                  addSeek(sizeCard, "Прозрачность", 20, 100, cfg.alpha, "%") { cfg.alpha = it; changed() }
+                  root.addView(sizeCard, lp())
+
+                  // Дополнительно
+                  val extraCard = makeCard()
+                  extraCard.addView(sectionTitle("Дополнительно"))
+                  extraCard.addView(Switch(this).apply {
+                      text = "Обводка"
+                      setTextColor(fg)
+                      isChecked = cfg.outline
+                      setOnCheckedChangeListener { _, v -> cfg.outline = v; changed() }
+                  }, lp(4, 8))
+                  extraCard.addView(Switch(this).apply {
+                      text = "Точка в центре"
+                      setTextColor(fg)
+                      isChecked = cfg.centerDot
+                      setOnCheckedChangeListener { _, v -> cfg.centerDot = v; changed() }
+                  }, lp(4, 4))
+                  root.addView(extraCard, lp())
+
+                  // Меню поверх игры и музыка
+                  val appCfg = Prefs.loadApp(this)
+                  val appCard = makeCard()
+                  appCard.addView(sectionTitle("Меню и музыка"))
+                  appCard.addView(Switch(this).apply {
+                      text = "Шестерёнка с меню поверх игры"
+                      setTextColor(fg)
+                      isChecked = appCfg.gear
+                      setOnCheckedChangeListener { _, v ->
+                          appCfg.gear = v
+                          Prefs.saveApp(this@MainActivity, appCfg)
+                          if (OverlayService.running) OverlayService.refresh(this@MainActivity)
+                      }
+                  }, lp(4, 8))
+                  appCard.addView(Switch(this).apply {
+                      text = "Название трека поверх игры"
+                      setTextColor(fg)
+                      isChecked = appCfg.track
+                      setOnCheckedChangeListener { _, v ->
+                          appCfg.track = v
+                          Prefs.saveApp(this@MainActivity, appCfg)
+                          if (OverlayService.running) OverlayService.refresh(this@MainActivity)
+                      }
+                  }, lp(4, 8))
+                  addSeek(appCard, "Показывать трек", 2, 10, appCfg.trackSec, " с") {
+                      appCfg.trackSec = it
+                      Prefs.saveApp(this@MainActivity, appCfg)
+                      if (OverlayService.running) OverlayService.refresh(this@MainActivity)
+                  }
+                  notifStatus = TextView(this).apply {
+                      setTextColor(muted)
+                      textSize = 13f
+                      setPadding(0, dp(12), 0, dp(8))
+                  }
+                  appCard.addView(notifStatus)
+                  appCard.addView(actionButton("Дать доступ к уведомлениям", false) {
+                      startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                  }, lp(0, 0))
+                  root.addView(appCard, lp())
+
+                  // Снег
+                  fun saveApp() {
+                      Prefs.saveApp(this@MainActivity, appCfg)
+                      if (OverlayService.running) OverlayService.refresh(this@MainActivity)
+                  }
+                  val snowCard = makeCard()
+                  snowCard.addView(sectionTitle("Снег"))
+                  snowCard.addView(Switch(this).apply {
+                      text = "Падение снега поверх игры"
+                      setTextColor(fg)
+                      isChecked = appCfg.snow
+                      setOnCheckedChangeListener { _, v -> appCfg.snow = v; saveApp() }
+                  }, lp(4, 4))
+                  addSeek(snowCard, "Количество", 10, 200, appCfg.snowAmount, "") { appCfg.snowAmount = it; saveApp() }
+                  addSeek(snowCard, "Скорость", 40, 250, appCfg.snowSpeed, " %") { appCfg.snowSpeed = it; saveApp() }
+                  addSeek(snowCard, "Размер снежинок", 50, 250, appCfg.snowSize, " %") { appCfg.snowSize = it; saveApp() }
+                  root.addView(snowCard, lp())
+
+                  // Shizuku: нужен для растяга и FPS
+                  val shCard = makeCard()
+                  shCard.addView(sectionTitle("Shizuku (для растяга и FPS)"))
+                  stretchStatus = TextView(this).apply {
+                      setTextColor(muted)
+                      textSize = 13f
+                      setPadding(0, dp(4), 0, dp(8))
+                  }
+                  shCard.addView(stretchStatus)
+                  shCard.addView(actionButton("Открыть Shizuku", false) {
+                      val i = packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+                      if (i == null) {
+                          Toast.makeText(this, "Приложение Shizuku не установлено", Toast.LENGTH_LONG).show()
+                      } else {
+                          startActivity(i)
+                      }
+                  }, lp(0, 8))
+                  shCard.addView(actionButton("Дать доступ Shizuku", false) {
+                      if (!Stretch.running()) {
+                          Toast.makeText(this, "Сначала откройте Shizuku и нажмите Start", Toast.LENGTH_LONG).show()
+                      } else {
+                          Stretch.request()
+                          shCard.postDelayed({ refreshButtons() }, 1500)
+                      }
+                  }, lp(0, 0))
+                  root.addView(shCard, lp())
+
+                  // Рамка: FPS, пинг, часы, батарея
+                  val hudCard = makeCard()
+                  hudCard.addView(sectionTitle("Рамка поверх игры"))
+                  hudCard.addView(Switch(this).apply {
+                      text = "FPS игры (нужен Shizuku)"
+                      setTextColor(fg)
+                      isChecked = appCfg.hudFps
+                      setOnCheckedChangeListener { _, v -> appCfg.hudFps = v; saveApp() }
+                  }, lp(4, 8))
+                  hudCard.addView(Switch(this).apply {
+                      text = "Пинг"
+                      setTextColor(fg)
+                      isChecked = appCfg.hudPing
+                      setOnCheckedChangeListener { _, v -> appCfg.hudPing = v; saveApp() }
+                  }, lp(4, 8))
+                  hudCard.addView(Switch(this).apply {
+                      text = "Часы"
+                      setTextColor(fg)
+                      isChecked = appCfg.hudClock
+                      setOnCheckedChangeListener { _, v -> appCfg.hudClock = v; saveApp() }
+                  }, lp(4, 8))
+                  hudCard.addView(Switch(this).apply {
+                      text = "Заряд батареи"
+                      setTextColor(fg)
+                      isChecked = appCfg.hudBattery
+                      setOnCheckedChangeListener { _, v -> appCfg.hudBattery = v; saveApp() }
+                  }, lp(4, 8))
+                  hudCard.addView(Switch(this).apply {
+                      text = "Предупреждения (рамка краснеет при пинге от 150 или заряде до 15%)"
+                      setTextColor(fg)
+                      isChecked = appCfg.warn
+                      setOnCheckedChangeListener { _, v -> appCfg.warn = v; saveApp() }
+                  }, lp(4, 8))
+                  hudCard.addView(TextView(this).apply {
+                      text = "Куда мерить пинг"
+                      setTextColor(muted)
+                      textSize = 13f
+                      setPadding(0, dp(8), 0, dp(2))
+                  })
+                  choiceRow(hudCard, Metrics.PING_TARGETS.map { it.first }, { appCfg.pingTarget }) {
+                      appCfg.pingTarget = it
+                      saveApp()
+                  }
+                  hudCard.addView(TextView(this).apply {
+                      text = "Где показывать рамку"
+                      setTextColor(muted)
+                      textSize = 13f
+                      setPadding(0, dp(8), 0, dp(2))
+                  })
+                  choiceRow(hudCard, listOf("По центру", "Слева", "Справа"), { appCfg.hudPos }) {
+                      appCfg.hudPos = it
+                      saveApp()
+                  }
+                  hudCard.addView(TextView(this).apply {
+                      text = "Пинг меряется до выбранного сайта, а не до серверов игры. FPS берётся из игры через Shizuku: без Shizuku FPS показать нельзя. Цвет цифр: зелёный хорошо, жёлтый средне, красный плохо."
+                      setTextColor(muted)
+                      textSize = 13f
+                      setPadding(0, dp(8), 0, 0)
+                  })
+                  root.addView(hudCard, lp())
+
+                  // Растяг
+                  val stCard = makeCard()
+                  stCard.addView(sectionTitle("Растяг"))
+                  stretchPreviewBox = FrameLayout(this)
+                  stCard.addView(stretchPreviewBox, LinearLayout.LayoutParams(dp(280), dp(120)))
+                  stretchInfo = TextView(this).apply {
+                      setTextColor(muted)
+                      textSize = 13f
+                      setPadding(0, dp(6), 0, dp(4))
+                  }
+                  stCard.addView(stretchInfo)
+                  stCard.addView(Switch(this).apply {
+                      text = "Растяг при запуске игры"
+                      setTextColor(fg)
+                      isChecked = appCfg.stretch
+                      setOnCheckedChangeListener { _, v ->
+                          appCfg.stretch = v
+                          saveApp()
+                      }
+                  }, lp(4, 8))
+                  val ratioRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                  Stretch.RATIOS.forEachIndexed { i, r ->
+                      val b = Button(this).apply {
+                          text = r.first
+                          isAllCaps = false
+                          setOnClickListener {
+                              appCfg.ratio = i
+                              saveApp()
+                              refreshRatioButtons(appCfg.ratio)
+                              refreshStretchPreview()
+                          }
+                      }
+                      ratioButtons.add(b)
+                      ratioRow.addView(b, LinearLayout.LayoutParams(0, dp(48), 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
+                  }
+                  stCard.addView(ratioRow)
+                  refreshRatioButtons(appCfg.ratio)
+                  refreshStretchPreview()
+                  stCard.addView(TextView(this).apply {
+                      text = "Если растяг включён, он сам включится, когда откроется Standoff 2, и сам выключится, когда игру закроете."
+                      setTextColor(muted)
+                      textSize = 13f
+                      setPadding(0, dp(12), 0, dp(8))
+                  })
+                  stCard.addView(actionButton("Применить растяг сейчас", false) {
+                      if (!Stretch.granted()) {
+                          Toast.makeText(this, "Нет доступа Shizuku", Toast.LENGTH_LONG).show()
+                      } else {
+                          Stretch.apply(Prefs.loadApp(this).ratio) { ok, msg ->
+                              Toast.makeText(this, if (ok) "Растяг: $msg" else "Ошибка: $msg", Toast.LENGTH_LONG).show()
+                          }
+                      }
+                  }, lp(0, 8))
+                  stCard.addView(actionButton("Вернуть разрешение", false) {
+                      if (!Stretch.granted()) {
+                          Toast.makeText(this, "Нет доступа Shizuku", Toast.LENGTH_LONG).show()
+                      } else {
+                          Stretch.reset { _, msg -> Toast.makeText(this, msg, Toast.LENGTH_LONG).show() }
+                      }
+                  }, lp(0, 0))
+                  root.addView(stCard, lp())
+
+                  // Стиль приложения
+                  val themeCard = makeCard()
+                  themeCard.addView(sectionTitle("Стиль приложения"))
+                  val themeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                  Themes.ALL.forEachIndexed { i, t ->
+                      val on = i == appCfg.theme
+                      val dot = View(this).apply {
+                          background = GradientDrawable().apply {
+                              shape = GradientDrawable.OVAL
+                              setColor(t.accent)
+                              setStroke(dp(if (on) 4 else 1), if (on) Color.WHITE else Color.parseColor("#33FFFFFF"))
+                          }
+                          setOnClickListener {
+                              appCfg.theme = i
+                              Prefs.saveApp(this@MainActivity, appCfg)
+                              recreate()
+                          }
+                      }
+                      themeRow.addView(dot, LinearLayout.LayoutParams(0, dp(48), 1f).apply {
+                          setMargins(dp(4), dp(4), dp(4), dp(4))
+                      })
+                  }
+                  themeCard.addView(themeRow)
+                  themeCard.addView(TextView(this).apply {
+                      text = "Выбрано: " + Themes.get(appCfg.theme).name + ". Меню в игре обновится после перезапуска прицела."
+                      setTextColor(muted)
+                      textSize = 13f
+                      setPadding(0, dp(8), 0, 0)
+                  })
+                  root.addView(themeCard, lp())
+
+                  setContentView(scroll)
+                  refreshSelection()
+              }
+
+              override fun onResume() {
+                  super.onResume()
+                  refreshButtons()
+              }
+
+              private fun makeCard() = LinearLayout(this).apply {
+                  orientation = LinearLayout.VERTICAL
+                  background = rounded(card, 24, line)
+                  setPadding(dp(16), dp(16), dp(16), dp(16))
+              }
+
+              private fun sectionTitle(text: String) = TextView(this).apply {
+                  this.text = text
+                  textSize = 17f
+                  setTextColor(fg)
+                  setTypeface(typeface, android.graphics.Typeface.BOLD)
+                  setPadding(0, 0, 0, dp(8))
+              }
+
+              /** Чёрный или белый текст, смотря что светлее фона. Нужно для белой темы. */
+              private fun contrastOn(c: Int): Int {
+                  val l = (0.299 * Color.red(c) + 0.587 * Color.green(c) + 0.114 * Color.blue(c)) / 255.0
+                  return if (l > 0.6) Color.BLACK else Color.WHITE
+              }
+
+              /** Превью: экран телефона и игровая область выбранного формата. */
+              private fun refreshStretchPreview() {
+                  if (!::stretchPreviewBox.isInitialized) return
+                  val dm = resources.displayMetrics
+                  val sw = maxOf(dm.widthPixels, dm.heightPixels).toDouble()
+                  val sh = minOf(dm.widthPixels, dm.heightPixels).toDouble()
+                  val boxW = dp(280)
+                  val boxH = (boxW / (sw / sh)).toInt()
+                  val ratio = Stretch.RATIOS.getOrElse(Prefs.loadApp(this).ratio) { Stretch.RATIOS[2] }
+                  val gameW = minOf(boxW, (boxH * ratio.second).toInt())
+                  stretchPreviewBox.removeAllViews()
+                  stretchPreviewBox.background = rounded(Color.parseColor("#0A0A0A"), 12, line)
+                  stretchPreviewBox.layoutParams = LinearLayout.LayoutParams(boxW, boxH).apply {
+                      topMargin = dp(8)
+                      gravity = Gravity.CENTER_HORIZONTAL
+                  }
+                  val game = View(this).apply { background = rounded(Color.parseColor("#1E1E1E"), 6, accent, 2) }
+                  stretchPreviewBox.addView(game, FrameLayout.LayoutParams(gameW, boxH - dp(10), Gravity.CENTER))
+                  stretchInfo.text = "Экран: " + dm.widthPixels + " × " + dm.heightPixels + ", игра " + ratio.first
+              }
+
+              private fun actionButton(text: String, primary: Boolean, onClick: () -> Unit) = Button(this).apply {
+                  this.text = text
+                  isAllCaps = false
+                  textSize = 16f
+                  setTextColor(if (primary) contrastOn(accent) else fg)
+                  background = if (primary) rounded(accent, 16) else rounded(Color.parseColor("#1C1C24"), 16, line)
+                  minimumHeight = dp(52)
+                  setOnClickListener { onClick() }
+              }
+
+              private fun addSeek(parent: LinearLayout, name: String, min: Int, max: Int, value: Int, unit: String, onChange: (Int) -> Unit) {
+                  val label = TextView(this).apply {
+                      setTextColor(muted)
+                      textSize = 14f
+                      setPadding(0, dp(8), 0, 0)
+                  }
+                  fun refresh(v: Int) { label.text = "$name: $v$unit" }
+                  refresh(value)
+                  val bar = SeekBar(this)
+                  bar.min = min
+                  bar.max = max
+                  bar.progress = value
+                  bar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                      override fun onProgressChanged(s: SeekBar?, p: Int, fromUser: Boolean) {
+                          refresh(p)
+                          if (fromUser) onChange(p)
+                      }
+                      override fun onStartTrackingTouch(s: SeekBar?) {}
+                      override fun onStopTrackingTouch(s: SeekBar?) {}
+                  })
+                  parent.addView(label)
+                  parent.addView(bar)
+              }
+
+              private fun changed() {
+                  Prefs.save(this, cfg)
+                  preview.update(cfg)
+                  if (OverlayService.running) OverlayService.refresh(this)
+                  refreshSelection()
+              }
+
+              private fun refreshSelection() {
+                  for ((shape, b) in shapeButtons) {
+                      val on = shape == cfg.shape
+                      b.background = if (on) rounded(accentSoft, 14, accent, 2) else rounded(Color.parseColor("#1C1C24"), 14, line)
+                      b.setTextColor(if (on) selText else muted)
+                  }
+                  for ((col, v) in swatches) {
+                      val on = col == cfg.color
+                      v.background = GradientDrawable().apply {
+                          shape = GradientDrawable.OVAL
+                          setColor(col)
+                          setStroke(dp(if (on) 3 else 1), if (on) accent else Color.parseColor("#33FFFFFF"))
+                      }
+                  }
+              }
+
+              /** Ряд кнопок-выборов: подсвечивает выбранную и сообщает номер нажатой. */
+              private fun choiceRow(parent: LinearLayout, labels: List<String>, selected: () -> Int, onPick: (Int) -> Unit) {
+                  val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                  val btns = ArrayList<Button>()
+                  fun paint() {
+                      btns.forEachIndexed { i, b ->
+                          val on = i == selected()
+                          b.background = if (on) rounded(accentSoft, 14, accent, 2) else rounded(Color.parseColor("#1C1C24"), 14, line)
+                          b.setTextColor(if (on) selText else muted)
+                      }
+                  }
+                  labels.forEachIndexed { i, t ->
+                      val b = Button(this).apply {
+                          text = t
+                          isAllCaps = false
+                          setOnClickListener {
+                              onPick(i)
+                              paint()
+                          }
+                      }
+                      btns.add(b)
+                      row.addView(b, LinearLayout.LayoutParams(0, dp(48), 1f).apply { setMargins(dp(3), dp(3), dp(3), dp(3)) })
+                  }
+                  paint()
+                  parent.addView(row)
+              }
+
+              private fun refreshRatioButtons(selected: Int) {
+                  ratioButtons.forEachIndexed { i, b ->
+                      val on = i == selected
+                      b.background = if (on) rounded(accentSoft, 14, accent, 2) else rounded(Color.parseColor("#1C1C24"), 14, line)
+                      b.setTextColor(if (on) selText else muted)
+                  }
+              }
+
+              private fun refreshButtons() {
+                  toggleBtn.text = if (OverlayService.running) "Выключить прицел" else "Включить прицел"
+                  val listeners = Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
+                  val enabled = listeners?.contains(packageName) == true
+                  notifStatus.text = if (enabled) {
+                      "Доступ к уведомлениям выдан: название трека работает"
+                  } else {
+                      "Доступа к уведомлениям нет: название трека не появится"
+                  }
+                  stretchStatus.text = when {
+                      Stretch.granted() -> "Shizuku работает, доступ выдан"
+                      Stretch.running() -> "Shizuku запущен, нажмите «Дать доступ Shizuku» и разрешите"
+                      else -> "Shizuku не запущен. Откройте Shizuku и нажмите Start. Без него не будет растяга и FPS"
+                  }
+              }
+
+              // ---------- Прицел поверх игры ----------
+
+              /** Возвращает true, если сервис запущен. Если нет разрешения, открывает системные настройки. */
+              private fun startOverlay(): Boolean {
+                  if (!Settings.canDrawOverlays(this)) {
+                      Toast.makeText(this, "Разрешите показ поверх других окон и вернитесь в DENVZ", Toast.LENGTH_LONG).show()
+                      startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                      return false
+                  }
+                  if (Build.VERSION.SDK_INT >= 33 &&
+                      checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                  ) {
+                      requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+                  }
+                  startForegroundService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_START))
+                  toggleBtn.postDelayed({ refreshButtons() }, 400)
+                  return true
+              }
+
+              private fun stopOverlay() {
+                  startService(Intent(this, OverlayService::class.java).setAction(OverlayService.ACTION_STOP))
+                  toggleBtn.postDelayed({ refreshButtons() }, 400)
+              }
+
+              private fun toggleOverlay() {
+                  if (OverlayService.running) stopOverlay() else startOverlay()
+              }
+
+              // ---------- Запуск Standoff 2 ----------
+
+              private fun launchGame() {
+                  if (!OverlayService.running && !startOverlay()) return
+                  val intent = packageManager.getLaunchIntentForPackage(gamePackage)
+                  if (intent == null) {
+                      Toast.makeText(this, "Standoff 2 не найден. Открываю Google Play", Toast.LENGTH_LONG).show()
+                      try {
+                          startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=$gamePackage")))
+                      } catch (_: ActivityNotFoundException) {
+                          startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/apps/details?id=$gamePackage")))
+                      }
+                  } else {
+                      val cfgApp = Prefs.loadApp(this)
+                      if (cfgApp.stretch && Stretch.granted()) {
+                          Stretch.apply(cfgApp.ratio) { ok, msg ->
+                              if (!ok) Toast.makeText(this, "Растяг не сработал: $msg", Toast.LENGTH_LONG).show()
+                              startActivity(intent)
+                          }
+                      } else {
+                          startActivity(intent)
+                      }
+                  }
+              }
+          }
+          DENVZ_EOF
+          base64 -d > app/src/main/res/drawable-nodpi/ic_launcher_foreground.webp <<'DENVZ_EOF'
+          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
+          DENVZ_EOF
+
+      - name: Build APK
+        run: gradle assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DENVZ-v13-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
