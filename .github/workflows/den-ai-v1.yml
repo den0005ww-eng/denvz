@@ -1,0 +1,1221 @@
+name: Build DEN AI v1
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Accept Android licenses
+        run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+
+      - name: Create project files
+        run: |
+          set -e
+          mkdir -p app/src/main/java/com/den/ai app/src/main/res/values app/src/main/res/drawable app/src/main/res/mipmap-anydpi-v26
+          cat > settings.gradle.kts <<'DENAI_EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "DENAI"
+          include(":app")
+          DENAI_EOF
+          cat > build.gradle.kts <<'DENAI_EOF'
+          plugins {
+              id("com.android.application") version "8.5.2" apply false
+              id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+          }
+          DENAI_EOF
+          cat > gradle.properties <<'DENAI_EOF'
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          kotlin.code.style=official
+          android.nonTransitiveRClass=true
+          android.useAndroidX=true
+          DENAI_EOF
+          cat > app/build.gradle.kts <<'DENAI_EOF'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+
+          android {
+              namespace = "com.den.ai"
+              compileSdk = 34
+
+              defaultConfig {
+                  applicationId = "com.den.ai"
+                  minSdk = 26
+                  targetSdk = 34
+                  versionCode = 1
+                  versionName = "1.0"
+              }
+
+              buildTypes {
+                  release {
+                      isMinifyEnabled = false
+                  }
+              }
+
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+          }
+          DENAI_EOF
+          cat > app/src/main/AndroidManifest.xml <<'DENAI_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <uses-permission android:name="android.permission.INTERNET" />
+
+              <application
+                  android:allowBackup="false"
+                  android:icon="@mipmap/ic_launcher"
+                  android:roundIcon="@mipmap/ic_launcher"
+                  android:label="DEN AI"
+                  android:theme="@android:style/Theme.Material.NoActionBar">
+
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:screenOrientation="portrait"
+                      android:windowSoftInputMode="adjustResize">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          DENAI_EOF
+          cat > app/src/main/res/values/colors.xml <<'DENAI_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <color name="ic_launcher_background">#000000</color>
+          </resources>
+          DENAI_EOF
+          cat > app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml <<'DENAI_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+              <background android:drawable="@color/ic_launcher_background" />
+              <foreground android:drawable="@drawable/ic_launcher_foreground" />
+          </adaptive-icon>
+          DENAI_EOF
+          cat > app/src/main/res/drawable/ic_launcher_foreground.xml <<'DENAI_EOF'
+          <?xml version="1.0" encoding="utf-8"?>
+          <vector xmlns:android="http://schemas.android.com/apk/res/android"
+              android:width="108dp"
+              android:height="108dp"
+              android:viewportWidth="108"
+              android:viewportHeight="108">
+              <path
+                  android:fillColor="#00000000"
+                  android:pathData="M54,24 L80,39 L80,69 L54,84 L28,69 L28,39 Z"
+                  android:strokeColor="#A855F7"
+                  android:strokeWidth="4" />
+              <path
+                  android:fillColor="#14102A"
+                  android:pathData="M54,36 L70,45 L70,63 L54,72 L38,63 L38,45 Z"
+                  android:strokeColor="#3B82F6"
+                  android:strokeWidth="3" />
+              <path
+                  android:fillColor="#A855F7"
+                  android:pathData="M54,46 L58,54 L66,54 L60,59 L62,67 L54,62 L46,67 L48,59 L42,54 L50,54 Z" />
+          </vector>
+          DENAI_EOF
+          cat > app/src/main/java/com/den/ai/Store.kt <<'DENAI_EOF'
+          package com.den.ai
+
+          import android.content.Context
+          import org.json.JSONArray
+          import org.json.JSONObject
+          import java.io.File
+
+          /** Настройки и история анализов. Всё хранится только на этом телефоне. */
+          object Store {
+
+              class Entry(
+                  val id: Long,
+                  val mode: Int,
+                  val title: String,
+                  val text: String,
+                  val hasThumb: Boolean
+              )
+
+              private fun prefs(c: Context) = c.getSharedPreferences("denai", Context.MODE_PRIVATE)
+
+              fun key(c: Context): String = prefs(c).getString("key", "") ?: ""
+              fun setKey(c: Context, v: String) = prefs(c).edit().putString("key", v.trim()).apply()
+
+              fun model(c: Context): String =
+                  (prefs(c).getString("model", "") ?: "").ifBlank { DEFAULT_MODEL }
+
+              fun setModel(c: Context, v: String) = prefs(c).edit().putString("model", v.trim()).apply()
+
+              /** 0 кратко, 1 подробно */
+              fun detail(c: Context): Int = prefs(c).getInt("detail", 0)
+              fun setDetail(c: Context, v: Int) = prefs(c).edit().putInt("detail", v).apply()
+
+              /** Сколько кадров брать из видео */
+              fun frames(c: Context): Int = prefs(c).getInt("frames", 6)
+              fun setFrames(c: Context, v: Int) = prefs(c).edit().putInt("frames", v).apply()
+
+              const val DEFAULT_MODEL = "claude-sonnet-5-5"
+
+              // ---------- история ----------
+
+              private fun file(c: Context) = File(c.filesDir, "history.json")
+              private fun thumbFile(c: Context, id: Long) = File(File(c.filesDir, "thumbs").apply { mkdirs() }, "$id.jpg")
+
+              fun thumbPath(c: Context, id: Long): String = thumbFile(c, id).absolutePath
+
+              @Synchronized
+              fun load(c: Context): List<Entry> {
+                  val f = file(c)
+                  if (!f.exists()) return emptyList()
+                  return try {
+                      val arr = JSONArray(f.readText())
+                      val out = ArrayList<Entry>()
+                      for (i in 0 until arr.length()) {
+                          val o = arr.getJSONObject(i)
+                          out.add(
+                              Entry(
+                                  o.getLong("id"), o.getInt("mode"), o.getString("title"),
+                                  o.getString("text"), o.optBoolean("thumb", false)
+                              )
+                          )
+                      }
+                      out
+                  } catch (_: Throwable) {
+                      emptyList()
+                  }
+              }
+
+              @Synchronized
+              private fun save(c: Context, list: List<Entry>) {
+                  val arr = JSONArray()
+                  for (e in list) {
+                      arr.put(
+                          JSONObject().put("id", e.id).put("mode", e.mode).put("title", e.title)
+                              .put("text", e.text).put("thumb", e.hasThumb)
+                      )
+                  }
+                  file(c).writeText(arr.toString())
+              }
+
+              @Synchronized
+              fun add(c: Context, mode: Int, title: String, text: String, thumb: ByteArray?): Entry {
+                  val id = System.currentTimeMillis()
+                  var has = false
+                  if (thumb != null) {
+                      try {
+                          thumbFile(c, id).writeBytes(thumb)
+                          has = true
+                      } catch (_: Throwable) {
+                      }
+                  }
+                  val e = Entry(id, mode, title, text, has)
+                  save(c, listOf(e) + load(c))
+                  return e
+              }
+
+              @Synchronized
+              fun delete(c: Context, id: Long) {
+                  save(c, load(c).filter { it.id != id })
+                  thumbFile(c, id).delete()
+              }
+
+              @Synchronized
+              fun clear(c: Context) {
+                  for (e in load(c)) thumbFile(c, e.id).delete()
+                  save(c, emptyList())
+              }
+          }
+          DENAI_EOF
+          cat > app/src/main/java/com/den/ai/Analyzer.kt <<'DENAI_EOF'
+          package com.den.ai
+
+          import android.content.Context
+          import android.graphics.Bitmap
+          import android.graphics.BitmapFactory
+          import android.media.MediaMetadataRetriever
+          import android.net.Uri
+          import android.util.Base64
+          import org.json.JSONArray
+          import org.json.JSONObject
+          import java.io.ByteArrayOutputStream
+          import java.net.HttpURLConnection
+          import java.net.URL
+          import kotlin.math.max
+
+          /**
+           * Подготовка картинок и запрос к ИИ (Anthropic API).
+           * ИИ получает только те скриншоты и кадры, которые игрок выбрал сам, уже после матча.
+           */
+          object Analyzer {
+
+              private const val API = "https://api.anthropic.com/v1/messages"
+
+              class Reply(val ok: Boolean, val text: String)
+
+              // ---------- подготовка картинок ----------
+
+              fun jpeg(b: Bitmap, quality: Int): ByteArray {
+                  val bo = ByteArrayOutputStream()
+                  b.compress(Bitmap.CompressFormat.JPEG, quality, bo)
+                  return bo.toByteArray()
+              }
+
+              fun scaleDown(b: Bitmap, maxSide: Int): Bitmap {
+                  val m = max(b.width, b.height)
+                  if (m <= maxSide) return b
+                  val k = maxSide.toFloat() / m
+                  return Bitmap.createScaledBitmap(
+                      b, (b.width * k).toInt().coerceAtLeast(1), (b.height * k).toInt().coerceAtLeast(1), true
+                  )
+              }
+
+              fun decode(c: Context, uri: Uri, maxSide: Int): Bitmap {
+                  val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                  c.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+                  if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+                      throw IllegalStateException("не удалось открыть изображение")
+                  }
+                  var sample = 1
+                  while (max(bounds.outWidth, bounds.outHeight) / sample > maxSide * 2) sample *= 2
+                  val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+                  val bmp = c.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
+                      ?: throw IllegalStateException("не удалось прочитать изображение")
+                  return scaleDown(bmp, maxSide)
+              }
+
+              fun prepareImage(c: Context, uri: Uri): ByteArray = jpeg(decode(c, uri, 1280), 82)
+
+              fun thumbBytes(jpegBytes: ByteArray): ByteArray {
+                  val b = BitmapFactory.decodeByteArray(jpegBytes, 0, jpegBytes.size) ?: return jpegBytes
+                  return jpeg(scaleDown(b, 320), 75)
+              }
+
+              /** Кадр для превью в окне выбора файла. */
+              fun previewBitmap(c: Context, uri: Uri, video: Boolean): Bitmap? {
+                  return try {
+                      if (!video) {
+                          decode(c, uri, 640)
+                      } else {
+                          val r = MediaMetadataRetriever()
+                          try {
+                              r.setDataSource(c, uri)
+                              r.getFrameAtTime(1_000_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)?.let { scaleDown(it, 640) }
+                          } finally {
+                              try {
+                                  r.release()
+                              } catch (_: Throwable) {
+                              }
+                          }
+                      }
+                  } catch (_: Throwable) {
+                      null
+                  }
+              }
+
+              /** Равномерно выбирает кадры из видео. Возвращает пары (время в мс, JPEG). */
+              fun videoFrames(c: Context, uri: Uri, count: Int): List<Pair<Long, ByteArray>> {
+                  val r = MediaMetadataRetriever()
+                  try {
+                      r.setDataSource(c, uri)
+                      val durMs = r.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                      if (durMs <= 0L) throw IllegalStateException("не удалось прочитать видео")
+                      val out = ArrayList<Pair<Long, ByteArray>>()
+                      for (i in 1..count) {
+                          val tMs = durMs * i / (count + 1)
+                          val bmp = r.getFrameAtTime(tMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: continue
+                          out.add(tMs to jpeg(scaleDown(bmp, 1024), 78))
+                      }
+                      if (out.isEmpty()) throw IllegalStateException("не удалось достать кадры из видео")
+                      return out
+                  } finally {
+                      try {
+                          r.release()
+                      } catch (_: Throwable) {
+                      }
+                  }
+              }
+
+              // ---------- запрос к ИИ ----------
+
+              fun imageBlock(jpeg: ByteArray): JSONObject = JSONObject()
+                  .put("type", "image")
+                  .put(
+                      "source", JSONObject()
+                          .put("type", "base64")
+                          .put("media_type", "image/jpeg")
+                          .put("data", Base64.encodeToString(jpeg, Base64.NO_WRAP))
+                  )
+
+              fun textBlock(text: String): JSONObject = JSONObject().put("type", "text").put("text", text)
+
+              fun system(mode: Int, detail: Int): String {
+                  val size = if (detail == 1) "до 400 слов" else "до 150 слов"
+                  val base = "Ты тренер по игре Standoff 2 в приложении DEN AI. Игрок прислал материалы УЖЕ сыгранного матча " +
+                      "для разбора. Описывай только то, что реально видно на изображениях. Не придумывай то, чего не видно, " +
+                      "не угадывай, где прячутся враги, и не говори, что враг точно где-то находится. Если что-то не видно " +
+                      "или не уверен, так и пиши. Отвечай по-русски, дружелюбно и конкретно. Без markdown: не используй " +
+                      "звёздочки и решётки. Объём ответа: $size. Структура ответа: "
+                  return when (mode) {
+                      1 -> base + "1) МИНИКАРТА: что видно на мини-карте (маркеры своих и чужих, их расположение, " +
+                          "направления). 2) ЧТО ЭТО ЗНАЧИТ: как могла идти ротация и где были открытые зоны. " +
+                          "3) СОВЕТ: что игрок мог сделать иначе. 4) ТРЕНИРОВКА: одно упражнение."
+                      2 -> base + "1) ХОД ЭПИЗОДА: коротко по кадрам, что происходило (кадры идут по порядку, у каждого " +
+                          "подписано время). 2) ПОЗИЦИОНИРОВАНИЕ: укрытия, углы, открытые места. 3) СТРЕЛЬБА И РЕАКЦИЯ: " +
+                          "что видно по кадрам (кадры редкие, поэтому точность стрельбы и скорость реакции по ним " +
+                          "оценить нельзя, скажи об этом честно). 4) СОВЕТЫ: три конкретных совета."
+                      else -> base + "1) ЧТО ВИДНО: видимые персонажи (свои и чужие, где они в кадре, оружие, если видно), " +
+                          "обстановка, HUD (здоровье, патроны, счёт, время, если читаются). 2) ПОЗИЦИОНИРОВАНИЕ: укрытие, " +
+                          "угол, насколько игрок открыт. 3) МОЖНО ЛУЧШЕ: прицел, перезарядка, движение. " +
+                          "4) ТРЕНИРОВКА: одно упражнение."
+                  }
+              }
+
+              fun userText(mode: Int): String = when (mode) {
+                  1 -> "Это скриншот мини-карты и экрана из моего матча. Разбери мини-карту."
+                  2 -> "Это кадры из записи моего матча. Разбери эпизод."
+                  else -> "Это скриншот из моего матча. Разбери его."
+              }
+
+              fun ask(key: String, model: String, system: String, content: JSONArray, maxTokens: Int): Reply {
+                  var conn: HttpURLConnection? = null
+                  try {
+                      val body = JSONObject()
+                          .put("model", model)
+                          .put("max_tokens", maxTokens)
+                          .put("system", system)
+                          .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", content)))
+                      conn = (URL(API).openConnection() as HttpURLConnection).apply {
+                          requestMethod = "POST"
+                          connectTimeout = 20000
+                          readTimeout = 120000
+                          doOutput = true
+                          setRequestProperty("content-type", "application/json")
+                          setRequestProperty("x-api-key", key)
+                          setRequestProperty("anthropic-version", "2023-06-01")
+                      }
+                      conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                      val code = conn.responseCode
+                      val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                      val raw = stream?.bufferedReader()?.use { it.readText() } ?: ""
+                      if (code in 200..299) {
+                          val arr = JSONObject(raw).optJSONArray("content") ?: return Reply(false, "Пустой ответ от ИИ")
+                          val sb = StringBuilder()
+                          for (i in 0 until arr.length()) {
+                              val b = arr.getJSONObject(i)
+                              if (b.optString("type") == "text") sb.append(b.optString("text"))
+                          }
+                          val text = sb.toString().trim()
+                          return if (text.isEmpty()) Reply(false, "Пустой ответ от ИИ") else Reply(true, text)
+                      }
+                      val msg = try {
+                          JSONObject(raw).optJSONObject("error")?.optString("message") ?: raw
+                      } catch (_: Throwable) {
+                          raw
+                      }
+                      return Reply(
+                          false, when (code) {
+                              401 -> "Неверный ключ API. Проверьте его в настройках."
+                              403 -> "Нет доступа с этим ключом: $msg"
+                              404 -> "Модель не найдена. Проверьте название модели в настройках."
+                              429 -> "Слишком много запросов или закончились средства на счёте."
+                              else -> "Ошибка $code: $msg"
+                          }
+                      )
+                  } catch (_: java.net.UnknownHostException) {
+                      return Reply(false, "Нет интернета. Проверьте Wi-Fi или мобильные данные.")
+                  } catch (_: java.net.SocketTimeoutException) {
+                      return Reply(false, "ИИ слишком долго отвечает. Попробуйте ещё раз.")
+                  } catch (e: Throwable) {
+                      return Reply(false, "Ошибка: " + (e.message ?: e.javaClass.simpleName))
+                  } finally {
+                      conn?.disconnect()
+                  }
+              }
+          }
+          DENAI_EOF
+          cat > app/src/main/java/com/den/ai/Coach.kt <<'DENAI_EOF'
+          package com.den.ai
+
+          /** Советы тренера. Работают без интернета и без ключа. */
+          object Coach {
+
+              class Tip(val title: String, val text: String)
+              class Group(val name: String, val tips: List<Tip>)
+
+              val groups = listOf(
+                  Group(
+                      "СТРЕЛЬБА", listOf(
+                          Tip("Прицел на уровне головы", "Держите прицел на высоте головы там, где вы ожидаете врага. Тогда на встрече почти не придётся поднимать прицел."),
+                          Tip("Короткие очереди", "На средней и дальней дистанции стреляйте по 2–4 патрона. Длинная очередь уводит прицел вверх."),
+                          Tip("Стойте при выстреле", "В Standoff 2 точность выше, когда вы стоите или присели. Останавливайтесь на момент выстрела."),
+                          Tip("Разминка 5 минут", "Перед рейтингом сыграйте пару раундов в обычном режиме или потренируйтесь на ботах. Руки быстрее приходят в форму.")
+                      )
+                  ),
+                  Group(
+                      "РЕАКЦИЯ", listOf(
+                          Tip("Выспитесь и поешьте", "Реакция заметно падает от усталости и голода. Это самый дешёвый способ играть лучше."),
+                          Tip("Высокий FPS", "Ровные 60–90 кадров дают более плавную картинку. Закройте лишние приложения и включите режим производительности."),
+                          Tip("Не смотрите в одну точку", "Следите за всей зоной у угла, а не только за центром. Так вы замечаете движение раньше."),
+                          Tip("Делайте перерывы", "После часа игры сделайте паузу 5–10 минут. Серия проигрышей часто из-за усталости.")
+                      )
+                  ),
+                  Group(
+                      "ПОЗИЦИОНИРОВАНИЕ", listOf(
+                          Tip("Меньше открытых мест", "Проверяйте, сколько направлений видит враг одновременно. Лучше позиция, где открыт один угол."),
+                          Tip("Не стойте на одном месте", "Сыграли один раунд из одной позиции, в следующем смените её. Соперники это запоминают."),
+                          Tip("Играйте с командой", "Держитесь так, чтобы напарник мог вас прикрыть и разменять врага. Одиночки умирают первыми."),
+                          Tip("Слушайте шаги", "В наушниках шаги слышно заметно лучше. Звук часто говорит, откуда придут, раньше мини-карты.")
+                      )
+                  ),
+                  Group(
+                      "НАСТРОЙКИ", listOf(
+                          Tip("Подберите чувствительность", "Если прицел постоянно перелетает цель, снизьте чувствительность. Если не успеваете развернуться, повысьте."),
+                          Tip("Свой прицел", "Выберите прицел, который хорошо виден на всех картах. Яркий цвет и тонкий контур помогают."),
+                          Tip("Кнопки под большие пальцы", "Разместите кнопки стрельбы и прицеливания так, чтобы большие пальцы не закрывали обзор."),
+                          Tip("Анализируйте записи", "Смотрите свои проигранные раунды. Здесь поможет DEN AI: загрузите запись и посмотрите ошибки.")
+                      )
+                  )
+              )
+          }
+          DENAI_EOF
+          cat > app/src/main/java/com/den/ai/MainActivity.kt <<'DENAI_EOF'
+          package com.den.ai
+
+          import android.app.Activity
+          import android.content.ClipData
+          import android.content.ClipboardManager
+          import android.content.Context
+          import android.content.Intent
+          import android.graphics.Bitmap
+          import android.graphics.BitmapFactory
+          import android.graphics.Color
+          import android.graphics.LinearGradient
+          import android.graphics.Outline
+          import android.graphics.Shader
+          import android.graphics.Typeface
+          import android.graphics.drawable.GradientDrawable
+          import android.net.Uri
+          import android.os.Build
+          import android.os.Bundle
+          import android.provider.OpenableColumns
+          import android.text.InputType
+          import android.text.Spannable
+          import android.text.SpannableStringBuilder
+          import android.text.style.ForegroundColorSpan
+          import android.text.style.StyleSpan
+          import android.view.Gravity
+          import android.view.View
+          import android.view.ViewGroup
+          import android.view.ViewOutlineProvider
+          import android.widget.EditText
+          import android.widget.FrameLayout
+          import android.widget.ImageView
+          import android.widget.LinearLayout
+          import android.widget.ProgressBar
+          import android.widget.ScrollView
+          import android.widget.TextView
+          import android.widget.Toast
+          import org.json.JSONArray
+          import java.text.SimpleDateFormat
+          import java.util.Date
+          import java.util.Locale
+
+          class MainActivity : Activity() {
+
+              private object C {
+                  val BG = Color.parseColor("#000000")
+                  val CARD = Color.parseColor("#0B0B14")
+                  val STROKE = Color.parseColor("#4D7C3AED")
+                  val VIOLET = Color.parseColor("#A855F7")
+                  val BLUE = Color.parseColor("#3B82F6")
+                  val TEXT = Color.parseColor("#EDEDF7")
+                  val MUTED = Color.parseColor("#8B8BA0")
+                  val DANGER = Color.parseColor("#FF5C7A")
+                  val OK = Color.parseColor("#4ADE80")
+                  val INPUT = Color.parseColor("#12121E")
+              }
+
+              private val modeNames = listOf("Скриншот", "Мини-карта", "Видео")
+              private val navItems = listOf("◉" to "Анализ", "☰" to "История", "★" to "Тренер", "⚙" to "Настройки")
+
+              private lateinit var scroll: ScrollView
+              private lateinit var nav: LinearLayout
+
+              private var tab = 0
+
+              // состояние вкладки «Анализ»
+              private var mode = 0
+              private var picked: Uri? = null
+              private var pickedName = ""
+              private var pickedThumb: Bitmap? = null
+              private var running = false
+              private var status = ""
+              private var result: String? = null
+              private var error: String? = null
+
+              // состояние вкладки «История»
+              private var opened: Store.Entry? = null
+
+              // поля вкладки «Настройки»
+              private var keyInput: EditText? = null
+              private var modelInput: EditText? = null
+              private var keyCheck = ""
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  window.statusBarColor = C.BG
+                  window.navigationBarColor = C.BG
+
+                  val root = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setBackgroundColor(C.BG)
+                  }
+                  root.addView(header(), LinearLayout.LayoutParams(-1, -2))
+                  scroll = ScrollView(this).apply { isFillViewport = false }
+                  root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
+                  nav = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      setBackgroundColor(Color.parseColor("#06060C"))
+                  }
+                  root.addView(nav, LinearLayout.LayoutParams(-1, -2))
+                  setContentView(root)
+                  render()
+              }
+
+              override fun onBackPressed() {
+                  if (tab == 1 && opened != null) {
+                      opened = null
+                      render()
+                  } else {
+                      super.onBackPressed()
+                  }
+              }
+
+              // ---------- общие кирпичики ----------
+
+              private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+              private fun tv(text: CharSequence, size: Float, color: Int = C.TEXT, bold: Boolean = false) =
+                  TextView(this).apply {
+                      this.text = text
+                      textSize = size
+                      setTextColor(color)
+                      if (bold) setTypeface(typeface, Typeface.BOLD)
+                  }
+
+              private fun lp(top: Int = 0) = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(top) }
+
+              private fun card(stroke: Int = C.STROKE): LinearLayout = LinearLayout(this).apply {
+                  orientation = LinearLayout.VERTICAL
+                  setPadding(dp(16), dp(14), dp(16), dp(14))
+                  background = GradientDrawable().apply {
+                      setColor(C.CARD)
+                      cornerRadius = dp(16).toFloat()
+                      setStroke(dp(1), stroke)
+                  }
+              }
+
+              private fun neonBg(radius: Int) = GradientDrawable(
+                  GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(C.VIOLET, C.BLUE)
+              ).apply { cornerRadius = dp(radius).toFloat() }
+
+              private fun neonButton(text: String, enabled: Boolean = true, onClick: () -> Unit) = TextView(this).apply {
+                  this.text = text
+                  textSize = 16f
+                  setTextColor(Color.WHITE)
+                  setTypeface(typeface, Typeface.BOLD)
+                  gravity = Gravity.CENTER
+                  letterSpacing = 0.08f
+                  setPadding(dp(16), dp(16), dp(16), dp(16))
+                  background = neonBg(16)
+                  alpha = if (enabled) 1f else 0.45f
+                  if (Build.VERSION.SDK_INT >= 28) {
+                      elevation = dp(8).toFloat()
+                      outlineSpotShadowColor = C.VIOLET
+                      outlineAmbientShadowColor = C.BLUE
+                  }
+                  setOnClickListener { if (enabled) onClick() }
+              }
+
+              private fun ghostButton(text: String, color: Int = C.VIOLET, onClick: () -> Unit) = TextView(this).apply {
+                  this.text = text
+                  textSize = 14f
+                  setTextColor(color)
+                  setTypeface(typeface, Typeface.BOLD)
+                  gravity = Gravity.CENTER
+                  setPadding(dp(14), dp(12), dp(14), dp(12))
+                  background = GradientDrawable().apply {
+                      setColor(Color.TRANSPARENT)
+                      cornerRadius = dp(14).toFloat()
+                      setStroke(dp(1), color)
+                  }
+                  setOnClickListener { onClick() }
+              }
+
+              private fun chips(options: List<String>, selected: Int, onPick: (Int) -> Unit): LinearLayout =
+                  LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      options.forEachIndexed { i, name ->
+                          val on = i == selected
+                          val c = TextView(this@MainActivity).apply {
+                              text = name
+                              textSize = 13f
+                              gravity = Gravity.CENTER
+                              setTextColor(if (on) Color.WHITE else C.MUTED)
+                              if (on) setTypeface(typeface, Typeface.BOLD)
+                              setPadding(dp(8), dp(10), dp(8), dp(10))
+                              background = if (on) neonBg(12) else GradientDrawable().apply {
+                                  setColor(C.INPUT)
+                                  cornerRadius = dp(12).toFloat()
+                              }
+                              setOnClickListener { onPick(i) }
+                          }
+                          addView(c, LinearLayout.LayoutParams(0, -2, 1f).apply { if (i > 0) leftMargin = dp(6) })
+                      }
+                  }
+
+              private fun input(hint: String, value: String, secret: Boolean): EditText = EditText(this).apply {
+                  setText(value)
+                  this.hint = hint
+                  setHintTextColor(C.MUTED)
+                  setTextColor(C.TEXT)
+                  textSize = 14f
+                  setSingleLine(true)
+                  inputType = if (secret) InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+                  else InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                  setPadding(dp(12), dp(12), dp(12), dp(12))
+                  background = GradientDrawable().apply {
+                      setColor(C.INPUT)
+                      cornerRadius = dp(12).toFloat()
+                      setStroke(dp(1), C.STROKE)
+                  }
+              }
+
+              private fun round(v: View, r: Int) {
+                  v.outlineProvider = object : ViewOutlineProvider() {
+                      override fun getOutline(view: View, outline: Outline) {
+                          outline.setRoundRect(0, 0, view.width, view.height, dp(r).toFloat())
+                      }
+                  }
+                  v.clipToOutline = true
+              }
+
+              private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_LONG).show()
+
+              private fun ui(block: () -> Unit) = runOnUiThread { if (!isDestroyed) block() }
+
+              private fun fmtTime(ms: Long): String {
+                  val s = ms / 1000
+                  return (s / 60).toString() + ":" + (s % 60).toString().padStart(2, '0')
+              }
+
+              private fun fmtDate(id: Long): String =
+                  SimpleDateFormat("dd.MM.yyyy HH:mm", Locale("ru")).format(Date(id))
+
+              /** Заголовки разделов в ответе ИИ подсвечиваем, звёздочки и решётки убираем. */
+              private fun styled(raw: String): CharSequence {
+                  val sb = SpannableStringBuilder()
+                  val head = Regex("^(\\d+[).]\\s*)?[А-ЯЁA-Z][А-ЯЁA-Z ]{3,}:.*")
+                  for (line0 in raw.replace("**", "").lines()) {
+                      val line = line0.trimStart('#', ' ').trimEnd()
+                      val start = sb.length
+                      sb.append(line).append('\n')
+                      if (head.matches(line)) {
+                          val colon = line.indexOf(':') + 1
+                          sb.setSpan(StyleSpan(Typeface.BOLD), start, start + colon, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                          sb.setSpan(ForegroundColorSpan(C.VIOLET), start, start + colon, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+                      }
+                  }
+                  return sb.trimEnd()
+              }
+
+              // ---------- шапка и меню ----------
+
+              private fun header(): View {
+                  val box = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(dp(20), dp(16), dp(20), dp(10))
+                  }
+                  val title = tv("DEN AI", 28f, Color.WHITE, true).apply { letterSpacing = 0.1f }
+                  title.post {
+                      val w = title.paint.measureText(title.text.toString())
+                      title.paint.shader = LinearGradient(0f, 0f, w, 0f, C.VIOLET, C.BLUE, Shader.TileMode.CLAMP)
+                      title.invalidate()
+                  }
+                  box.addView(title)
+                  box.addView(tv("Разбор матчей Standoff 2", 13f, C.MUTED))
+                  box.addView(View(this).apply { background = neonBg(1) }, LinearLayout.LayoutParams(-1, dp(2)).apply { topMargin = dp(10) })
+                  return box
+              }
+
+              private fun buildNav() {
+                  nav.removeAllViews()
+                  navItems.forEachIndexed { i, (icon, name) ->
+                      val on = i == tab
+                      val col = LinearLayout(this).apply {
+                          orientation = LinearLayout.VERTICAL
+                          gravity = Gravity.CENTER_HORIZONTAL
+                          setOnClickListener { goTab(i) }
+                      }
+                      col.addView(View(this).apply { background = if (on) neonBg(1) else null },
+                          LinearLayout.LayoutParams(-1, dp(2)))
+                      col.addView(tv(icon, 18f, if (on) C.VIOLET else C.MUTED).apply { gravity = Gravity.CENTER },
+                          LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+                      col.addView(tv(name, 11f, if (on) C.VIOLET else C.MUTED, on).apply { gravity = Gravity.CENTER },
+                          LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+                      nav.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+                  }
+              }
+
+              private fun goTab(i: Int) {
+                  saveSettingsFields()
+                  tab = i
+                  opened = null
+                  render(resetScroll = true)
+              }
+
+              private fun render(resetScroll: Boolean = false) {
+                  val y = if (resetScroll) 0 else scroll.scrollY
+                  buildNav()
+                  val page = when (tab) {
+                      0 -> pageAnalyze()
+                      1 -> pageHistory()
+                      2 -> pageCoach()
+                      else -> pageSettings()
+                  }
+                  val wrap = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setPadding(dp(16), dp(6), dp(16), dp(24))
+                      addView(page, LinearLayout.LayoutParams(-1, -2))
+                  }
+                  scroll.removeAllViews()
+                  scroll.addView(wrap, ViewGroup.LayoutParams(-1, -2))
+                  scroll.post { scroll.scrollTo(0, y) }
+              }
+
+              // ---------- вкладка «Анализ» ----------
+
+              private fun pageAnalyze(): View {
+                  val p = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+                  val c1 = card()
+                  c1.addView(tv("РЕЖИМ АНАЛИЗА", 12f, C.MUTED, true))
+                  c1.addView(chips(modeNames, mode) {
+                      if (it != mode) {
+                          mode = it
+                          picked = null
+                          pickedThumb = null
+                          pickedName = ""
+                          result = null
+                          error = null
+                          render()
+                      }
+                  }, lp(10))
+                  val hint = when (mode) {
+                      0 -> "ИИ разберёт один скриншот: кто виден в кадре, где вы стоите и что можно сделать лучше."
+                      1 -> "Загрузите скриншот, где видна мини-карта. ИИ опишет, что на ней видно, и подскажет по ротациям."
+                      else -> "Загрузите запись матча. ИИ посмотрит кадры из разных моментов и разберёт позиции и действия. " +
+                          "Запись можно сделать в DENVZ или встроенной записью экрана Samsung."
+                  }
+                  c1.addView(tv(hint, 13f, C.MUTED), lp(12))
+                  p.addView(c1, lp())
+
+                  val c2 = card()
+                  c2.addView(tv(if (mode == 2) "ВИДЕОЗАПИСЬ" else "СКРИНШОТ", 12f, C.MUTED, true))
+                  val thumb = pickedThumb
+                  if (thumb != null) {
+                      val iv = ImageView(this).apply {
+                          setImageBitmap(thumb)
+                          scaleType = ImageView.ScaleType.CENTER_CROP
+                      }
+                      round(iv, 12)
+                      c2.addView(iv, LinearLayout.LayoutParams(-1, dp(190)).apply { topMargin = dp(10) })
+                      c2.addView(tv(pickedName, 12f, C.MUTED), lp(8))
+                  } else {
+                      c2.addView(
+                          tv(if (picked != null) pickedName else "Файл не выбран", 14f, C.MUTED).apply { gravity = Gravity.CENTER },
+                          LinearLayout.LayoutParams(-1, dp(90)).apply { topMargin = dp(8) }
+                      )
+                  }
+                  c2.addView(ghostButton(if (picked == null) "ВЫБРАТЬ ФАЙЛ" else "ВЫБРАТЬ ДРУГОЙ ФАЙЛ") { pickFile() }, lp(10))
+                  p.addView(c2, lp(12))
+
+                  p.addView(neonButton(if (running) "ИИ РАБОТАЕТ…" else "ЗАПУСТИТЬ ИИ", !running) { runAnalysis() }, lp(16))
+
+                  if (running) {
+                      val c = card()
+                      val bar = ProgressBar(this).apply {
+                          isIndeterminate = true
+                          indeterminateTintList = android.content.res.ColorStateList.valueOf(C.VIOLET)
+                      }
+                      c.addView(bar, LinearLayout.LayoutParams(dp(36), dp(36)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+                      c.addView(tv(status, 13f, C.MUTED).apply { gravity = Gravity.CENTER }, lp(8))
+                      p.addView(c, lp(16))
+                  }
+                  error?.let {
+                      val c = card(C.DANGER)
+                      c.addView(tv("НЕ ПОЛУЧИЛОСЬ", 12f, C.DANGER, true))
+                      c.addView(tv(it, 14f), lp(6))
+                      p.addView(c, lp(16))
+                  }
+                  result?.let { text ->
+                      val c = card(C.VIOLET)
+                      c.addView(tv("РЕЗУЛЬТАТ", 12f, C.MUTED, true))
+                      c.addView(tv(styled(text), 14f).apply { setTextIsSelectable(true); setLineSpacing(0f, 1.15f) }, lp(8))
+                      c.addView(tv("Сохранено в «Истории»", 12f, C.OK), lp(10))
+                      c.addView(ghostButton("КОПИРОВАТЬ") { copy(text) }, lp(10))
+                      p.addView(c, lp(16))
+                  }
+
+                  p.addView(
+                      tv("Анализ идёт только по файлам, которые вы выбрали сами, уже после матча. DEN AI не следит за игрой и ничего в неё не вмешивается.", 11f, C.MUTED),
+                      lp(18)
+                  )
+                  return p
+              }
+
+              private fun pickFile() {
+                  val i = Intent(Intent.ACTION_GET_CONTENT).apply {
+                      type = if (mode == 2) "video/*" else "image/*"
+                      addCategory(Intent.CATEGORY_OPENABLE)
+                  }
+                  try {
+                      startActivityForResult(Intent.createChooser(i, "Выберите файл"), 101)
+                  } catch (_: Throwable) {
+                      toast("Не удалось открыть выбор файлов")
+                  }
+              }
+
+              @Deprecated("Deprecated in Java")
+              override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+                  super.onActivityResult(requestCode, resultCode, data)
+                  if (requestCode != 101 || resultCode != RESULT_OK) return
+                  val uri = data?.data ?: return
+                  picked = uri
+                  pickedThumb = null
+                  result = null
+                  error = null
+                  pickedName = try {
+                      contentResolver.query(uri, null, null, null, null)?.use { c ->
+                          val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                          if (c.moveToFirst() && idx >= 0) c.getString(idx) else null
+                      } ?: "Файл выбран"
+                  } catch (_: Throwable) {
+                      "Файл выбран"
+                  }
+                  render()
+                  val video = mode == 2
+                  val app = applicationContext
+                  Thread {
+                      val b = Analyzer.previewBitmap(app, uri, video)
+                      ui {
+                          if (picked == uri) {
+                              pickedThumb = b
+                              render()
+                          }
+                      }
+                  }.start()
+              }
+
+              private fun runAnalysis() {
+                  val uri = picked
+                  if (uri == null) {
+                      toast("Сначала выберите файл")
+                      return
+                  }
+                  val key = Store.key(this)
+                  if (key.isBlank()) {
+                      toast("Сначала добавьте ключ API в настройках")
+                      goTab(3)
+                      return
+                  }
+                  if (running) return
+                  running = true
+                  result = null
+                  error = null
+                  status = "Готовлю данные…"
+                  render()
+
+                  val m = mode
+                  val detail = Store.detail(this)
+                  val frames = Store.frames(this)
+                  val model = Store.model(this)
+                  val app = applicationContext
+                  Thread {
+                      try {
+                          val content = JSONArray()
+                          val thumb: ByteArray
+                          if (m == 2) {
+                              val fr = Analyzer.videoFrames(app, uri, frames)
+                              ui { status = "Отправляю ${fr.size} кадров в ИИ…"; render() }
+                              fr.forEachIndexed { i, f ->
+                                  content.put(Analyzer.textBlock("Кадр ${i + 1}, время ${fmtTime(f.first)}"))
+                                  content.put(Analyzer.imageBlock(f.second))
+                              }
+                              thumb = Analyzer.thumbBytes(fr[0].second)
+                          } else {
+                              val img = Analyzer.prepareImage(app, uri)
+                              ui { status = "Отправляю изображение в ИИ…"; render() }
+                              content.put(Analyzer.imageBlock(img))
+                              thumb = Analyzer.thumbBytes(img)
+                          }
+                          content.put(Analyzer.textBlock(Analyzer.userText(m)))
+                          ui { status = "ИИ анализирует. Это занимает до минуты…"; render() }
+                          val rep = Analyzer.ask(
+                              key, model, Analyzer.system(m, detail), content, if (detail == 1) 1600 else 900
+                          )
+                          if (rep.ok) {
+                              val title = modeNames[m] + ", " + fmtDate(System.currentTimeMillis())
+                              Store.add(app, m, title, rep.text, thumb)
+                          }
+                          ui {
+                              running = false
+                              if (rep.ok) result = rep.text else error = rep.text
+                              render()
+                          }
+                      } catch (e: Throwable) {
+                          ui {
+                              running = false
+                              error = e.message ?: "Неизвестная ошибка"
+                              render()
+                          }
+                      }
+                  }.start()
+              }
+
+              private fun copy(text: String) {
+                  val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                  cm.setPrimaryClip(ClipData.newPlainText("DEN AI", text))
+                  toast("Скопировано")
+              }
+
+              // ---------- вкладка «История» ----------
+
+              private fun pageHistory(): View {
+                  val p = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                  val open = opened
+                  if (open != null) {
+                      p.addView(ghostButton("← НАЗАД К СПИСКУ") { opened = null; render(resetScroll = true) }, lp())
+                      val c = card(C.VIOLET)
+                      c.addView(tv(open.title, 15f, C.TEXT, true))
+                      if (open.hasThumb) {
+                          val bmp = BitmapFactory.decodeFile(Store.thumbPath(this, open.id))
+                          if (bmp != null) {
+                              val iv = ImageView(this).apply {
+                                  setImageBitmap(bmp)
+                                  scaleType = ImageView.ScaleType.CENTER_CROP
+                              }
+                              round(iv, 12)
+                              c.addView(iv, LinearLayout.LayoutParams(-1, dp(180)).apply { topMargin = dp(10) })
+                          }
+                      }
+                      c.addView(tv(styled(open.text), 14f).apply { setTextIsSelectable(true); setLineSpacing(0f, 1.15f) }, lp(12))
+                      c.addView(ghostButton("КОПИРОВАТЬ") { copy(open.text) }, lp(12))
+                      c.addView(ghostButton("УДАЛИТЬ", C.DANGER) {
+                          Store.delete(this, open.id)
+                          opened = null
+                          render(resetScroll = true)
+                      }, lp(8))
+                      p.addView(c, lp(12))
+                      return p
+                  }
+
+                  val list = Store.load(this)
+                  if (list.isEmpty()) {
+                      val c = card()
+                      c.addView(tv("Пока пусто", 16f, C.TEXT, true))
+                      c.addView(tv("Здесь будут ваши разборы. Сделайте первый на вкладке «Анализ».", 13f, C.MUTED), lp(6))
+                      p.addView(c, lp())
+                      return p
+                  }
+                  p.addView(tv("Разборов: ${list.size}", 12f, C.MUTED, true), lp())
+                  for (e in list) {
+                      val row = card().apply { setOnClickListener { opened = e; render(resetScroll = true) } }
+                      val line = LinearLayout(this).apply {
+                          orientation = LinearLayout.HORIZONTAL
+                          gravity = Gravity.CENTER_VERTICAL
+                      }
+                      if (e.hasThumb) {
+                          val bmp = BitmapFactory.decodeFile(Store.thumbPath(this, e.id))
+                          if (bmp != null) {
+                              val iv = ImageView(this).apply {
+                                  setImageBitmap(bmp)
+                                  scaleType = ImageView.ScaleType.CENTER_CROP
+                              }
+                              round(iv, 10)
+                              line.addView(iv, LinearLayout.LayoutParams(dp(64), dp(64)).apply { rightMargin = dp(12) })
+                          }
+                      }
+                      val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                      col.addView(tv(e.title, 14f, C.TEXT, true))
+                      val preview = e.text.replace("**", "").replace('\n', ' ').trim()
+                      col.addView(tv(if (preview.length > 90) preview.substring(0, 90) + "…" else preview, 12f, C.MUTED).apply {
+                          maxLines = 2
+                      }, lp(4))
+                      line.addView(col, LinearLayout.LayoutParams(0, -2, 1f))
+                      row.addView(line)
+                      p.addView(row, lp(10))
+                  }
+                  p.addView(ghostButton("ОЧИСТИТЬ ВСЮ ИСТОРИЮ", C.DANGER) {
+                      Store.clear(this)
+                      render(resetScroll = true)
+                  }, lp(16))
+                  return p
+              }
+
+              // ---------- вкладка «Тренер» ----------
+
+              private fun pageCoach(): View {
+                  val p = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+                  val intro = card()
+                  intro.addView(tv("СОВЕТЫ ТРЕНЕРА", 12f, C.MUTED, true))
+                  intro.addView(tv("Короткие советы, как улучшить стрельбу, реакцию и позиционирование. Работают без интернета.", 13f, C.MUTED), lp(6))
+                  p.addView(intro, lp())
+                  for (g in Coach.groups) {
+                      p.addView(tv(g.name, 12f, C.VIOLET, true), lp(18))
+                      for (t in g.tips) {
+                          val c = card()
+                          c.addView(tv(t.title, 15f, C.TEXT, true))
+                          c.addView(tv(t.text, 13f, C.MUTED), lp(4))
+                          p.addView(c, lp(8))
+                      }
+                  }
+                  return p
+              }
+
+              // ---------- вкладка «Настройки» ----------
+
+              private fun saveSettingsFields() {
+                  keyInput?.let { Store.setKey(this, it.text.toString()) }
+                  modelInput?.let { Store.setModel(this, it.text.toString()) }
+                  keyInput = null
+                  modelInput = null
+              }
+
+              private fun pageSettings(): View {
+                  val p = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+
+                  val c1 = card()
+                  c1.addView(tv("КЛЮЧ API ANTHROPIC", 12f, C.MUTED, true))
+                  c1.addView(
+                      tv("ИИ работает через интернет. Нужен личный ключ API. Он хранится только на этом телефоне.", 13f, C.MUTED),
+                      lp(6)
+                  )
+                  val ki = input("sk-ant-...", Store.key(this), true)
+                  keyInput = ki
+                  c1.addView(ki, lp(10))
+                  c1.addView(ghostButton("ОТКРЫТЬ САЙТ, ГДЕ ВЗЯТЬ КЛЮЧ") {
+                      try {
+                          startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://console.anthropic.com/settings/keys")))
+                      } catch (_: Throwable) {
+                          toast("Не удалось открыть браузер")
+                      }
+                  }, lp(10))
+                  c1.addView(ghostButton("ПРОВЕРИТЬ КЛЮЧ", C.BLUE) { checkKey() }, lp(8))
+                  if (keyCheck.isNotEmpty()) {
+                      c1.addView(tv(keyCheck, 13f, if (keyCheck.startsWith("Ключ работает")) C.OK else C.DANGER), lp(8))
+                  }
+                  p.addView(c1, lp())
+
+                  val c2 = card()
+                  c2.addView(tv("МОДЕЛЬ ИИ", 12f, C.MUTED, true))
+                  val mi = input(Store.DEFAULT_MODEL, Store.model(this), false)
+                  modelInput = mi
+                  c2.addView(mi, lp(8))
+                  c2.addView(tv("Если не знаете, что это, оставьте как есть.", 12f, C.MUTED), lp(6))
+                  p.addView(c2, lp(12))
+
+                  val c3 = card()
+                  c3.addView(tv("ПОДРОБНОСТЬ РАЗБОРА", 12f, C.MUTED, true))
+                  c3.addView(chips(listOf("Кратко", "Подробно"), Store.detail(this)) {
+                      saveSettingsFields()
+                      Store.setDetail(this, it)
+                      render()
+                  }, lp(10))
+                  p.addView(c3, lp(12))
+
+                  val c4 = card()
+                  c4.addView(tv("КАДРОВ ИЗ ВИДЕО", 12f, C.MUTED, true))
+                  val opts = listOf(4, 6, 8)
+                  c4.addView(chips(opts.map { it.toString() }, opts.indexOf(Store.frames(this)).coerceAtLeast(0)) {
+                      saveSettingsFields()
+                      Store.setFrames(this, opts[it])
+                      render()
+                  }, lp(10))
+                  c4.addView(tv("Больше кадров даёт точнее разбор, но дольше и дороже.", 12f, C.MUTED), lp(8))
+                  p.addView(c4, lp(12))
+
+                  val c5 = card()
+                  c5.addView(tv("О ПРИЛОЖЕНИИ", 12f, C.MUTED, true))
+                  c5.addView(tv("DEN AI, версия 1.0", 14f, C.TEXT, true), lp(6))
+                  c5.addView(
+                      tv("Скриншоты и кадры отправляются в Anthropic API по вашему ключу. Файлы игры приложение не трогает.", 12f, C.MUTED),
+                      lp(4)
+                  )
+                  p.addView(c5, lp(12))
+                  return p
+              }
+
+              private fun checkKey() {
+                  saveSettingsFields()
+                  val key = Store.key(this)
+                  if (key.isBlank()) {
+                      keyCheck = "Сначала вставьте ключ."
+                      render()
+                      return
+                  }
+                  keyCheck = "Проверяю…"
+                  render()
+                  val model = Store.model(this)
+                  Thread {
+                      val content = JSONArray().put(Analyzer.textBlock("Ответь одним словом: ок"))
+                      val rep = Analyzer.ask(key, model, "Отвечай коротко.", content, 20)
+                      ui {
+                          keyCheck = if (rep.ok) "Ключ работает." else rep.text
+                          render()
+                      }
+                  }.start()
+              }
+          }
+          DENAI_EOF
+
+      - name: Build APK
+        run: gradle assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DEN-AI-v1-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
